@@ -11,13 +11,14 @@ from pytrain import *
 from threading import Thread
 from time import sleep
 import subprocess
+from pytrain_ui import cab_selection
 
 #
 # StevoCab controls
 #
 
 
-def stevocab_thread(engine_gui, logger):
+def stevocab_thread(logger):
     from gpiozero import RotaryEncoder, Button
 
     import board
@@ -58,11 +59,13 @@ def stevocab_thread(engine_gui, logger):
 
     engine_db = {}
 
-    def current_engine_state(engine_gui):
+    def current_engine_state():
+        selection = cab_selection.current
 
-        tmcc_id = engine_gui.scope_tmcc_id(CommandScope.ENGINE)
-        if tmcc_id == 0:
+        if selection.scope != CommandScope.ENGINE or selection.tmcc_id is None:
             return None
+
+        tmcc_id = selection.tmcc_id
 
         if tmcc_id not in engine_db:
             engine_db[tmcc_id] = StevoCabEngineState(tmcc_id)
@@ -112,9 +115,11 @@ def stevocab_thread(engine_gui, logger):
 
     def speed_changed():
 
-        state = current_engine_state(engine_gui)
+        state = current_engine_state()
+
         if state is None:
-            return
+            state = StevoCabEngineState(selection.tmcc_id)
+            engine_db[selection.tmcc_id] = state
 
         val = encoder.value
 
@@ -137,7 +142,7 @@ def stevocab_thread(engine_gui, logger):
     def toggle_direction():
         from pytrain import CommandReq, TMCC2EngineCommandEnum
 
-        state = current_engine_state(engine_gui)
+        state = current_engine_state()
 
         if state is None or pytrain_state is None:
             return
@@ -182,7 +187,7 @@ def stevocab_thread(engine_gui, logger):
         if thumb2_btn.is_pressed:
             return
 
-        state = current_engine_state(engine_gui)
+        state = current_engine_state()
         if state is None:
             return
         state.pending_target_speed = 0
@@ -200,7 +205,7 @@ def stevocab_thread(engine_gui, logger):
         if thumb1_btn.is_pressed:
             return
 
-        state = current_engine_state(engine_gui)
+        state = current_engine_state()
         if state is None:
             return
 
@@ -396,40 +401,33 @@ def stevocab_thread(engine_gui, logger):
 
         return ud, lr
 
-    #
-    # Get engine change events from pytrain
-    #
-    from pytrain.db.component_state_store import ComponentStateStore
-
     pytrain_state = None
 
-    def engine_changed(target):
+    def engine_changed(selection):
         nonlocal pytrain_state
 
         pytrain_state = None
 
-        if target.tmcc_id is None:
+        if selection.scope != CommandScope.ENGINE or selection.tmcc_id is None:
             return
 
-        pytrain_state = ComponentStateStore.get_state(target.scope, target.tmcc_id, create=False)
+        pytrain_state = selection.state
+
         if pytrain_state is None:
             return
 
-        state = engine_db.get(target.tmcc_id)
+        state = current_engine_state()
 
         if state is None:
-            state = StevoCabEngineState(target.tmcc_id)
-            engine_db[target.tmcc_id] = state
+            return
 
-        if pytrain_state is not None and not state.speed_pending:
+        if not state.speed_pending:
             state.pending_target_speed = pytrain_state.target_speed or 0
 
         print(f"StevoCab: TMCC_ID={state.tmcc_id} TARGET SPEED={state.pending_target_speed}")
 
-    engine_gui.subscribe(engine_changed)
-
-    # Initialize in case an engine is already selected.
-    engine_changed(engine_gui.current)
+    cab_selection.subscribe(engine_changed)
+    engine_changed(cab_selection.current)
 
     #
     # Wire callbacks
@@ -460,7 +458,7 @@ def stevocab_thread(engine_gui, logger):
             # Live PyTrain state is available here.
             pass
 
-        state = current_engine_state(engine_gui)
+        state = current_engine_state()
         if state is not None:
             #
             # ud == up/down == thumb stick up/down axis
@@ -505,20 +503,12 @@ def stevocab_thread(engine_gui, logger):
 logger = logging.getLogger(__name__)
 
 #
-# LSW - added width, height, and correct scale_factor to work on the StevoCab screen
-#
-engine_gui = EngineGui(scope=CommandScope.ENGINE, tmcc_id=None, scale_by=0.8, width=400, height=800, num_recents=5)
-
-#
 # Start StevoCab thread
 #
 
 Thread(
     target=stevocab_thread,
-    args=(
-        engine_gui,
-        logger,
-    ),
+    args=(logger,),
     daemon=True,
     name="StevoCab",
 ).start()
