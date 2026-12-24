@@ -69,7 +69,7 @@ def stevocab_thread(logger):
 
         if tmcc_id not in engine_db:
             engine_db[tmcc_id] = StevoCabEngineState(tmcc_id)
-            print(f"Discovered engine {tmcc_id}")
+            logger.info("Discovered engine %s", tmcc_id)
 
         return engine_db[tmcc_id]
 
@@ -137,7 +137,7 @@ def stevocab_thread(logger):
         state.last_throttle_activity = monotonic()
         state.speed_pending = True
 
-        print(f"PENDING SPEED={state.pending_target_speed} TMCC_ID={state.tmcc_id}")
+        logger.info("PENDING SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
 
     def toggle_direction():
         from pytrain import CommandReq, TMCC2EngineCommandEnum
@@ -162,18 +162,18 @@ def stevocab_thread(logger):
 
         CommandReq(new_dir, state.tmcc_id).send()
 
-        print(f"ENGINE {state.tmcc_id}: {new_dir.name}")
+        logger.info("ENGINE %s: %s", state.tmcc_id, new_dir.name)
 
     def halt():
         from pytrain import CommandReq, TMCC1HaltCommandEnum
 
-        print("HALT")
+        logger.info("HALT")
         CommandReq(TMCC1HaltCommandEnum.HALT).send()
 
     def maybe_shutdown():
 
         if thumb1_btn.is_held and thumb2_btn.is_held:
-            print("SHUTDOWN")
+            logger.info("SHUTDOWN")
 
             subprocess.run(["sudo", "shutdown", "-h", "now"], check=False)
 
@@ -192,13 +192,13 @@ def stevocab_thread(logger):
             return
         state.pending_target_speed = 0
         state.speed_pending = False
-        print(f"STOP TMCC_ID={state.tmcc_id}")
+        logger.info("STOP TMCC_ID=%s", state.tmcc_id)
         CommandReq(TMCC2EngineCommandEnum.ABSOLUTE_SPEED, state.tmcc_id, state.pending_target_speed).send()
 
     def send_quill(quill, tmcc_id):
         from pytrain import CommandReq, TMCC2EngineCommandEnum
 
-        print(f"QUILLING_HORN={quill} TMCC_ID={tmcc_id}")
+        logger.info("QUILLING_HORN=%s TMCC_ID=%s", quill, tmcc_id)
         CommandReq(TMCC2EngineCommandEnum.QUILLING_HORN, tmcc_id, quill).send()
 
     def crossing_whistle():
@@ -209,6 +209,7 @@ def stevocab_thread(logger):
         if state is None:
             return
 
+        logger.info("GRADE_CROSTTING_SEQ TMCC_ID=%s", tmcc_id)
         CommandReq.send_request(SequenceCommandEnum.GRADE_CROSSING_SEQ, state.tmcc_id, 0, CommandScope.ENGINE)
 
     def process_bell(t2_ud, state):
@@ -242,7 +243,7 @@ def stevocab_thread(logger):
             # Short push => Ding
             #
             if duration < 1.0:
-                print(f"BELL_DING TMCC_ID={state.tmcc_id}")
+                logger.info("BELL_DING TMCC_ID=%s", state.tmcc_id)
                 CommandReq(TMCC2EngineCommandEnum.RING_BELL, state.tmcc_id).send()
 
             #
@@ -252,11 +253,11 @@ def stevocab_thread(logger):
                 state.bell_on = not state.bell_on
 
                 if state.bell_on:
-                    print(f"BELL_ON TMCC_ID={state.tmcc_id}")
+                    logger.info("BELL_ON TMCC_ID=%s", state.tmcc_id)
                     CommandReq(TMCC2EngineCommandEnum.BELL_ON, state.tmcc_id).send()
 
                 else:
-                    print(f"BELL_OFF TMCC_ID={state.tmcc_id}")
+                    logger.info("BELL_OFF TMCC_ID=%s", state.tmcc_id)
                     CommandReq(TMCC2EngineCommandEnum.BELL_OFF, state.tmcc_id).send()
 
     def process_quilling(t2_ud, state):
@@ -331,11 +332,11 @@ def stevocab_thread(logger):
 
         if zone is not state.last_coupler_zone:
             if zone == -1:
-                print(f"REAR_COUPLER TMCC_ID={state.tmcc_id}")
+                logger.info("REAR_COUPLER TMCC_ID=%s", state.tmcc_id)
                 CommandReq(TMCC2EngineCommandEnum.REAR_COUPLER, state.tmcc_id).send()
 
             elif zone == 1:
-                print(f"FRONT_COUPLER TMCC_ID={state.tmcc_id}")
+                logger.info("FRONT_COUPLER TMCC_ID=%s", state.tmcc_id)
                 CommandReq(TMCC2EngineCommandEnum.FRONT_COUPLER, state.tmcc_id).send()
 
         state.last_coupler_zone = zone
@@ -424,7 +425,7 @@ def stevocab_thread(logger):
         if not state.speed_pending:
             state.pending_target_speed = pytrain_state.target_speed or 0
 
-        print(f"StevoCab: TMCC_ID={state.tmcc_id} TARGET SPEED={state.pending_target_speed}")
+        logger.info("StevoCab: TMCC_ID=%s TARGET SPEED=%s", state.tmcc_id, state.pending_target_speed)
 
     cab_selection.subscribe(engine_changed)
     engine_changed(cab_selection.current)
@@ -439,7 +440,7 @@ def stevocab_thread(logger):
 
     halt_btn.when_pressed = halt
 
-    print("StevoCab controls initialized")
+    logger.info("StevoCab controls initialized")
 
     thumb1_btn.when_held = maybe_shutdown
     thumb1_btn.when_pressed = stop_train
@@ -475,12 +476,12 @@ def stevocab_thread(logger):
             now = monotonic()
 
             if state.boost_active and now - state.last_boost_send > BOOST_PERIOD:
-                print(f"BOOST_SPEED TMCC_ID={state.tmcc_id}")
+                logger.info("BOOST_SPEED TMCC_ID=%s", state.tmcc_id)
                 CommandReq(TMCC2EngineCommandEnum.BOOST_SPEED, state.tmcc_id).send()
                 state.last_boost_send = now
 
             if state.brake_active and now - state.last_brake_send > BOOST_PERIOD:
-                print(f"BRAKE_SPEED TMCC_ID={state.tmcc_id}")
+                logger.info("BRAKE_SPEED TMCC_ID=%s", state.tmcc_id)
                 CommandReq(TMCC2EngineCommandEnum.BRAKE_SPEED, state.tmcc_id).send()
                 state.last_brake_send = now
 
@@ -488,7 +489,7 @@ def stevocab_thread(logger):
             if state.speed_pending and monotonic() - state.last_throttle_activity >= 0.150:
                 state.speed_pending = False
 
-                print(f"RAMP_SPEED={state.pending_target_speed} TMCC_ID={state.tmcc_id}")
+                logger.info("RAMP_SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
 
                 CommandReq.send_request(
                     SequenceCommandEnum.RAMP_SPEED_SEQ, state.tmcc_id, state.pending_target_speed, CommandScope.ENGINE
