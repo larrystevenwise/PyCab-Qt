@@ -116,10 +116,12 @@ def stevocab_thread(logger):
     def speed_changed():
 
         state = current_engine_state()
-
         if state is None:
-            state = StevoCabEngineState(selection.tmcc_id)
-            engine_db[selection.tmcc_id] = state
+            return
+
+        # Sync with PyTrain before starting a new throttle adjustment
+        if not state.speed_pending and pytrain_state is not None:
+            state.pending_target_speed = pytrain_state.target_speed or 0
 
         val = encoder.value
 
