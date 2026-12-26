@@ -1,3 +1,5 @@
+gpiozero
+lgpio
+gpiod
 adafruit-blinka
 adafruit-circuitpython-ads1x15
-gpiod
