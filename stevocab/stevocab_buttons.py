@@ -44,6 +44,7 @@ def stevocab_thread(logger):
             self.crossing_active = False
 
             self.last_quill = -1
+            self.last_quill_send = 0
 
             self.boost_active = False
             self.brake_active = False
@@ -211,7 +212,7 @@ def stevocab_thread(logger):
         if state is None:
             return
 
-        logger.info("GRADE_CROSTTING_SEQ TMCC_ID=%s", tmcc_id)
+        logger.info("GRADE_CROSTTING_SEQ TMCC_ID=%s", state.tmcc_id)
         CommandReq.send_request(SequenceCommandEnum.GRADE_CROSSING_SEQ, state.tmcc_id, 0, CommandScope.ENGINE)
 
     def process_bell(t2_ud, state):
@@ -297,11 +298,13 @@ def stevocab_thread(logger):
                     quill = q
                     break
 
-        #
-        # Only send when changed
-        #
-        if quill > 0 and quill is not state.last_quill:
+        now = monotonic()
+
+        if quill != state.last_quill or (
+            quill > 0 and now - state.last_quill_send >= 0.5
+        ):
             send_quill(quill, state.tmcc_id)
+            state.last_quill_send = now
 
         state.last_quill = quill
 
@@ -467,8 +470,22 @@ def stevocab_thread(logger):
             # ud == up/down == thumb stick up/down axis
             # lr == left_right == thumb stick left/right axis
             #
-            t1_ud, t1_lr = normalize_stick(thumb1_updown.value, thumb1_leftright.value)
-            t2_ud, t2_lr = normalize_stick(thumb2_updown.value, thumb2_leftright.value)
+            try:
+                t1_ud, t1_lr = normalize_stick(
+                    thumb1_updown.value,
+                    thumb1_leftright.value
+                )
+                t2_ud, t2_lr = normalize_stick(
+                    thumb2_updown.value,
+                    thumb2_leftright.value
+                )
+
+            except OSError as exc:
+                logger.warning("ADS1115 I2C read failed: %s", exc)
+                state.boost_active = False
+                state.brake_active = False
+                sleep(0.1)
+                continue
 
             process_quilling(t2_ud, state)
             process_bell(t2_ud, state)
