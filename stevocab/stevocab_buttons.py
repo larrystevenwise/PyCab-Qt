@@ -86,7 +86,8 @@ def stevocab_thread(logger):
     # HALT Button
     #
 
-    halt_btn = Button(23, pull_up=True, bounce_time=0.1)
+    # XXX StevoDefib owns the red halt button now!
+    # halt_btn = Button(23, pull_up=True, bounce_time=0.1)
 
     #
     # Thumbstick Buttons
@@ -167,11 +168,14 @@ def stevocab_thread(logger):
 
         logger.info("ENGINE %s: %s", state.tmcc_id, new_dir.name)
 
+    """
+    XXX StevoDefib owns the red halt button now!
     def halt():
         from pytrain import CommandReq, TMCC1HaltCommandEnum
 
         logger.info("HALT")
         CommandReq(TMCC1HaltCommandEnum.HALT).send()
+    """
 
     def maybe_shutdown():
 
@@ -443,7 +447,8 @@ def stevocab_thread(logger):
 
     dir_btn.when_pressed = toggle_direction
 
-    halt_btn.when_pressed = halt
+    # XXX StevoDefib owns the red halt button now!
+    # halt_btn.when_pressed = halt
 
     logger.info("StevoCab controls initialized")
 
