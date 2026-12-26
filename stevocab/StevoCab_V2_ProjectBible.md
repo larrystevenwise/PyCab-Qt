@@ -883,3 +883,168 @@ Passive Cooling
 Battery-powered operation appears technically feasible.
 
 The primary remaining challenge is mechanical packaging rather than software development.
+
+## StevoCab 2.0: Single-Board Computer Selection
+
+### Status: Under Evaluation
+
+StevoCab 2.0 will replace the Raspberry Pi 4 used in StevoCab 1.0
+with a smaller, potentially more power-efficient SBC suitable for
+battery-powered operation.
+
+Three candidate boards have been identified:
+
+1. Radxa Zero 3W
+2. Orange Pi Zero 2W
+3. Radxa Zero 2 Pro
+
+### Hardware Comparison
+
+| Feature | Radxa Zero 3W | Orange Pi Zero 2W | Radxa Zero 2 Pro |
+|---------|---------------|-------------------|------------------|
+| SoC | Rockchip RK3566 | Allwinner H618 | Amlogic A311D |
+| CPU | 4x Cortex-A55 | 4x Cortex-A53 | 4x A73 + 2x A53 |
+| Clock | 1.6 GHz | 1.5 GHz | 2.2/1.8 GHz |
+| RAM | 1/2/4/8 GB | 1/1.5/2/4 GB | 4 GB |
+| GPU | Mali G52 2EE | Mali G31 MP2 | Mali G52 MP4 |
+| eMMC | Optional, up to 64 GB | None | Available |
+| Wi-Fi | Wi-Fi 6 | Wi-Fi 5 | Wi-Fi 5 |
+| Bluetooth | 5.4 | 5.0 | 5.0 |
+| USB 3.0 | Yes | No | Yes |
+| HDMI | Micro HDMI | Mini HDMI | Micro HDMI |
+| GPIO Header | 40-pin | 40-pin | 40-pin |
+| Dimensions | 65 x 30 mm | 65 x 30 mm | 65 x 36 mm |
+| Supply | 5V/2A | 5V/2A | 5V/>2A |
+
+Supply ratings represent recommended power supply capabilities,
+not measured operating consumption.
+
+### Selection Criteria
+
+The following requirements are considered critical:
+
+- Reliable operation of PyTrain and PyCab-Qt.
+- Python 3 compatibility.
+- Qt touchscreen display support.
+- GPIO support for rotary encoder and pushbuttons.
+- I2C support for the ADS1115 ADC.
+- Reliable Wi-Fi connectivity.
+- Compact physical dimensions.
+- Support for graceful shutdown and recovery.
+
+Additional desirable characteristics:
+
+- Low idle and operating power consumption.
+- Onboard eMMC storage.
+- Minimal cooling requirements.
+- Good Linux kernel and driver support.
+- Long-term availability.
+
+### Current Preferred Candidate: Radxa Zero 3W
+
+The Radxa Zero 3W is currently the leading candidate.
+
+Advantages:
+
+- Compact 65 x 30 mm form factor.
+- Rockchip RK3566 quad-core Cortex-A55 processor.
+- Up to 8 GB RAM.
+- Optional onboard eMMC.
+- Wi-Fi 6 and Bluetooth 5.4.
+- USB 3.0 host interface.
+- Linux GPIO support through libgpiod.
+
+A configuration with 4 GB RAM and 32 GB eMMC is proposed
+for initial evaluation.
+
+This is a preliminary preference, not a final hardware decision.
+
+### Software Compatibility Risks
+
+StevoCab 1.0 currently uses:
+
+    gpiozero.RotaryEncoder
+    gpiozero.Button
+    board
+    busio
+    adafruit_ads1x15
+
+These libraries must be validated on the selected SBC.
+
+A 40-pin GPIO header does not guarantee Raspberry Pi software
+or pin-numbering compatibility.
+
+The GPIO and I2C implementations may require adaptation.
+
+The existing StevoCab hardware-control logic should remain
+independent of the selected SBC wherever practical.
+
+### Battery Power Considerations
+
+Actual power consumption must be measured under representative
+operating conditions:
+
+1. Linux idle.
+2. PyCab-Qt running.
+3. Touchscreen active.
+4. Wi-Fi connected.
+5. Continuous GPIO and ADS1115 polling.
+
+Measurements should include average current, peak current,
+operating temperature, and estimated battery runtime.
+
+Published power supply recommendations must not be treated
+as actual operating consumption.
+
+### Required Bench Tests
+
+Before final board selection:
+
+- [ ] Boot a supported Linux distribution.
+- [ ] Install Python and PyTrain.
+- [ ] Launch PyCab-Qt successfully.
+- [ ] Verify touchscreen operation.
+- [ ] Verify EC11 rotary encoder input.
+- [ ] Verify GPIO pushbuttons.
+- [ ] Verify ADS1115 I2C communication.
+- [ ] Verify Wi-Fi connectivity to PyTrain server.
+- [ ] Test StevoDefib recovery functionality.
+- [ ] Measure idle and operating power consumption.
+- [ ] Verify graceful shutdown and restart.
+- [ ] Evaluate thermal behavior inside an enclosure.
+
+### Preliminary Ranking
+
+1. **Radxa Zero 3W**
+   Preferred balance of performance, size, storage, and features.
+
+2. **Orange Pi Zero 2W**
+   Strong alternative, particularly if power consumption or
+   Linux compatibility proves superior.
+
+3. **Radxa Zero 2 Pro**
+   Highest CPU performance, but larger and potentially less
+   suitable for a compact battery-powered controller.
+
+### Decision
+
+**OPEN**
+
+No SBC has been formally selected for StevoCab 2.0.
+
+Final selection depends on successful software compatibility
+testing, measured power consumption, and mechanical integration.
+
+### References
+
+- Radxa Zero 3W:
+  https://radxa.com/products/zeros/zero3w/
+
+- Radxa Zero 2 Pro:
+  https://radxa.com/products/zeros/zero2pro/
+
+- Orange Pi Zero 2W:
+  http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/Orange-Pi-Zero-2W.html
+
+- Radxa Zero 3 documentation:
+  https://docs.radxa.com/en/zero/zero3
