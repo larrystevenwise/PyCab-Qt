@@ -1,0 +1,24 @@
+[Unit]
+Description=StevoDefib - StevoCab Recovery Monitor
+After=multi-user.target
+
+[Service]
+Type=exec
+User=swise
+Group=swise
+
+WorkingDirectory=/home/swise/Railroad/src/PyCab-QT
+
+ExecStart=/home/swise/Railroad/venvs/pycab/bin/python /home/swise/Railroad/src/PyCab-QT/stevocab/stevodefib.py
+
+Restart=on-failure
+RestartSec=3
+
+Environment=DISPLAY=:0
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
