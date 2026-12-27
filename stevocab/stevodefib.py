@@ -109,13 +109,104 @@ def wait_for_pycab(splash, env):
     finally:
         if splash.poll() is None:
             splash.terminate()
+
             try:
                 splash.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 splash.kill()
                 splash.wait()
 
+        if splash.stdin:
+            splash.stdin.close()
+
         logger.info("StevoDefib: Splash closed")
+
+def watch_pycab_startup(unit_name, splash, startup_time):
+    """Forward PyCab startup milestones to StevoSplash."""
+
+    milestones = [
+        ("Listening for client requests", "Connecting to Lionel Base..."),
+        ("Registering listeners", "Loading locomotive roster..."),
+        ("Initial state loaded from Lionel Base", "Initializing StevoCab..."),
+        ("PyTrain Service registered successfully", "Preparing PyCab display..."),
+    ]
+
+    cmd = [
+        "journalctl",
+        f"--user-unit={unit_name}.service",
+        "--follow",
+        "--no-pager",
+        "--output=cat",
+        "--lines=1000",
+    ]
+
+    journal = None
+    seen = set()
+
+    try:
+        journal = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+
+        while splash.poll() is None:
+            ready, _, _ = select.select(
+                [journal.stdout],
+                [],
+                [],
+                0.5,
+            )
+
+            if not ready:
+                if journal.poll() is not None:
+                    logger.warning("StevoDefib: Journal watcher exited")
+                    break
+                continue
+
+            line = journal.stdout.readline()
+
+            if not line:
+                break
+
+            for trigger, message in milestones:
+                if trigger in line and trigger not in seen:
+                    seen.add(trigger)
+
+                    try:
+                        elapsed = time.monotonic() - startup_time
+                        status = f"[{elapsed:5.1f}s] {message}"
+                        splash.stdin.write((status + "\n").encode("utf-8"))
+                        splash.stdin.flush()
+
+                        logger.info(
+                            "StevoSplash: %s",
+                            message,
+                        )
+
+                    except (BrokenPipeError, OSError, ValueError):
+                        return
+
+                    break
+
+    except OSError as exc:
+        logger.error("StevoDefib: Journal watcher failed: %s", exc)
+
+    finally:
+        if journal is not None:
+            if journal.poll() is None:
+                journal.terminate()
+
+            try:
+                journal.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                journal.kill()
+                journal.wait()
+
+            if journal.stdout:
+                journal.stdout.close()
 
 
 def restart_pycab():
@@ -133,11 +224,11 @@ def restart_pycab():
     try:
         splash = subprocess.Popen(
             [
-                "swayimg",
-                "-f",
-                "/home/swise/Railroad/src/PyCab-QT/stevocab/splash.png",
+                "/home/swise/Railroad/venvs/pycab/bin/python",
+                "/home/swise/Railroad/src/PyCab-QT/stevocab/stevosplash.py",
             ],
             env=env,
+            stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -159,6 +250,7 @@ def restart_pycab():
     ]
 
     try:
+        startup_time = time.monotonic()
         subprocess.run(
             cmd,
             check=True,
@@ -177,18 +269,42 @@ def restart_pycab():
             exc.stderr.strip() if exc.stderr else "",
         )
 
-        if splash and splash.poll() is None:
-            splash.terminate()
+        if splash:
+            if splash.poll() is None:
+                splash.terminate()
+                try:
+                    splash.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    splash.kill()
+                    splash.wait()
+
+            if splash.stdin:
+                splash.stdin.close()
         return
 
     except subprocess.TimeoutExpired:
         logger.error("StevoDefib: PyCab launch timed out")
 
-        if splash and splash.poll() is None:
-            splash.terminate()
+        if splash:
+            if splash.poll() is None:
+                splash.terminate()
+                try:
+                    splash.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    splash.kill()
+                    splash.wait()
+
+            if splash.stdin:
+                splash.stdin.close()
         return
 
     if splash:
+        threading.Thread(
+            target=watch_pycab_startup,
+            args=(unit_name, splash, startup_time),
+            daemon=True,
+        ).start()
+
         threading.Thread(
             target=wait_for_pycab,
             args=(splash, env),
