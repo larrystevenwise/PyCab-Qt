@@ -5,6 +5,19 @@
 # SPDX-License-Identifier: MIT
 #
 
+"""
+Startup sequence:
+
+systemd
+   |
+   +-- StevoDefib
+          |
+          +-- Wait for desktop
+          +-- Display splash
+          +-- Launch PyCab
+          +-- Monitor recovery button
+"""
+
 import logging
 import signal
 from threading import Event
@@ -13,6 +26,9 @@ from pathlib import Path
 import os
 import select
 import subprocess
+import time
+import threading
+import uuid
 
 
 GPIO_RECOVERY = 23
@@ -21,13 +37,115 @@ HOLD_SECONDS = 3.0
 logger = logging.getLogger("stevodefib")
 shutdown = Event()
 
+def wait_for_desktop(timeout=60):
+    """Wait for labwc to become available, with a bounded timeout."""
+
+    logger.info("StevoDefib: Waiting for desktop (timeout=%ss)", timeout)
+
+    deadline = time.monotonic() + timeout
+
+    while time.monotonic() < deadline:
+        if desktop_ready():
+            logger.info("StevoDefib: Desktop ready")
+            return True
+
+        time.sleep(1)
+
+    logger.error(
+        "StevoDefib: Desktop not ready after %ss",
+        timeout,
+    )
+    return False
+
+
+def desktop_ready():
+    """Return True when the Wayland desktop is responding."""
+
+    env = os.environ.copy()
+    env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+    env["WAYLAND_DISPLAY"] = "wayland-0"
+
+    try:
+        result = subprocess.run(
+            ["wlrctl", "output", "list"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
+        )
+
+        return bool(result.stdout.strip())
+
+    except (
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+        FileNotFoundError,
+    ):
+        return False
+
+
+def wait_for_pycab(splash, env):
+    """Close splash when PyCab's window appears."""
+
+    try:
+        subprocess.run(
+            [
+                "wlrctl",
+                "window",
+                "waitfor",
+                "title:PyTrain — Engine Controls — PyCab",
+            ],
+            env=env,
+            timeout=180,
+            check=True,
+        )
+
+        logger.info("StevoDefib: PyCab window detected")
+
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        logger.error("StevoDefib: Timed out waiting for PyCab window")
+
+    finally:
+        if splash.poll() is None:
+            splash.terminate()
+            try:
+                splash.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                splash.kill()
+                splash.wait()
+
+        logger.info("StevoDefib: Splash closed")
+
 
 def restart_pycab():
-    import uuid
-
     unit_name = f"stevocab-pycab-{uuid.uuid4().hex[:8]}"
 
     logger.info("StevoDefib: Restarting PyCab")
+
+    env = os.environ.copy()
+    env["DISPLAY"] = ":0"
+    env["XDG_RUNTIME_DIR"] = "/run/user/1000"
+    env["WAYLAND_DISPLAY"] = "wayland-0"
+
+    splash = None
+
+    try:
+        splash = subprocess.Popen(
+            [
+                "swayimg",
+                "-f",
+                "/home/swise/Railroad/src/PyCab-QT/stevocab/splash.png",
+            ],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        logger.info("StevoDefib: Splash launched PID=%s", splash.pid)
+
+    except OSError as exc:
+        logger.error("StevoDefib: Splash launch failed: %s", exc)
 
     cmd = [
         "systemd-run",
@@ -47,6 +165,7 @@ def restart_pycab():
             capture_output=True,
             text=True,
             timeout=10,
+            env=env,
         )
 
         logger.info("StevoDefib: PyCab launch requested")
@@ -58,8 +177,23 @@ def restart_pycab():
             exc.stderr.strip() if exc.stderr else "",
         )
 
+        if splash and splash.poll() is None:
+            splash.terminate()
+        return
+
     except subprocess.TimeoutExpired:
         logger.error("StevoDefib: PyCab launch timed out")
+
+        if splash and splash.poll() is None:
+            splash.terminate()
+        return
+
+    if splash:
+        threading.Thread(
+            target=wait_for_pycab,
+            args=(splash, env),
+            daemon=True,
+        ).start()
 
 
 def find_pycab_processes():
@@ -214,6 +348,23 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
 
+    # Wait for desktop, then launch PyCab if absent.
+    if wait_for_desktop():
+        pids = find_pycab_processes()
+
+        if pids:
+            logger.error(
+                "StevoDefib: PyCab already running at startup: %s",
+                pids,
+            )
+        else:
+            restart_pycab()
+    else:
+        logger.error(
+            "StevoDefib: Desktop unavailable; skipping PyCab startup"
+        )
+
+    # Arm GPIO23 after the startup attempt.
     with Button(
         GPIO_RECOVERY,
         pull_up=True,
