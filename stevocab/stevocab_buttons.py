@@ -11,6 +11,8 @@ from pytrain import *
 from threading import Thread
 from time import sleep
 import subprocess
+import sys
+from pathlib import Path
 from pytrain_ui import cab_selection
 
 #
@@ -27,6 +29,20 @@ def stevocab_thread(logger):
     from adafruit_ads1x15.ads1115 import ADS1115
     from adafruit_ads1x15.analog_in import AnalogIn
     from time import monotonic
+
+    class AxisAction:
+        def __init__(self, on_activate, on_release):
+            self.active = False
+            self.on_activate = on_activate
+            self.on_release = on_release
+
+        def update(self, engaged):
+            if engaged != self.active:
+                self.active = engaged
+                if engaged:
+                    self.on_activate()
+                else:
+                    self.on_release()
 
     #
     # Engine database (temporary) to locally cache
@@ -411,6 +427,51 @@ def stevocab_thread(logger):
 
         return ud, lr
 
+    HELP_LEFT_THRESHOLD = 6000
+
+    help_process = None
+
+    def help_activated():
+        nonlocal help_process
+
+        if help_process is not None:
+            if help_process.poll() is None:
+                return
+            help_process = None
+
+        script = Path(__file__).with_name("stevohelp.py")
+
+        try:
+            help_process = subprocess.Popen(
+                [sys.executable, str(script)],
+                stdin=subprocess.DEVNULL,
+            )
+            logger.info("StevoHelp: ACTIVATED pid=%s", help_process.pid)
+        except OSError:
+            logger.exception("StevoHelp: launch failed")
+
+    def help_released():
+        nonlocal help_process
+
+        if help_process is None:
+            return
+
+        if help_process.poll() is None:
+            help_process.terminate()
+            try:
+                help_process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                help_process.kill()
+                help_process.wait()
+
+        help_process = None
+        logger.info("StevoHelp: RELEASED")
+
+    help_action = AxisAction(
+        on_activate=help_activated,
+        on_release=help_released,
+    )
+
     pytrain_state = None
 
     def engine_changed(selection):
@@ -491,6 +552,8 @@ def stevocab_thread(logger):
                 state.brake_active = False
                 sleep(0.1)
                 continue
+
+            help_action.update(t1_lr <= HELP_LEFT_THRESHOLD)
 
             process_quilling(t2_ud, state)
             process_bell(t2_ud, state)
