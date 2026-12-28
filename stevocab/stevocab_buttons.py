@@ -428,6 +428,50 @@ def stevocab_thread(logger):
         return ud, lr
 
     HELP_LEFT_THRESHOLD = 6000
+    STATUS_RIGHT_THRESHOLD = 20000
+
+    status_process = None
+
+    def status_activated():
+        nonlocal status_process
+
+        if status_process is not None:
+            if status_process.poll() is None:
+                return
+            status_process = None
+
+        script = Path(__file__).with_name("stevostatus.py")
+
+        try:
+            status_process = subprocess.Popen(
+                [sys.executable, str(script)],
+                stdin=subprocess.DEVNULL,
+            )
+            logger.info("StevoStatus: ACTIVATED pid=%s", status_process.pid)
+        except OSError:
+            logger.exception("StevoStatus: launch failed")
+
+    def status_released():
+        nonlocal status_process
+
+        if status_process is None:
+            return
+
+        if status_process.poll() is None:
+            status_process.terminate()
+            try:
+                status_process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                status_process.kill()
+                status_process.wait()
+
+        status_process = None
+        logger.info("StevoStatus: RELEASED")
+
+    status_action = AxisAction(
+        on_activate=status_activated,
+        on_release=status_released,
+    )
 
     help_process = None
 
@@ -554,6 +598,7 @@ def stevocab_thread(logger):
                 continue
 
             help_action.update(t1_lr <= HELP_LEFT_THRESHOLD)
+            status_action.update(t1_lr >= STATUS_RIGHT_THRESHOLD)
 
             process_quilling(t2_ud, state)
             process_bell(t2_ud, state)
