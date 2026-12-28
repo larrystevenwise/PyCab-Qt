@@ -125,8 +125,7 @@ def watch_pycab_startup(unit_name, splash, startup_time):
     """Forward PyCab startup milestones to StevoSplash."""
 
     milestones = [
-        ("Listening for client requests", "Connecting to Lionel Base..."),
-        ("Registering listeners", "Loading locomotive roster..."),
+        ("Listening for client requests", "Syncing with Lionel Base..."),
         ("Initial state loaded from Lionel Base", "Initializing StevoCab..."),
         ("PyTrain Service registered successfully", "Preparing PyCab display..."),
     ]
