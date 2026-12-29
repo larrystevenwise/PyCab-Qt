@@ -485,6 +485,45 @@ def terminate(signum, frame):
     shutdown.set()
 
 
+def adopt_pycab_unit(pids):
+    """Adopt the transient user unit containing the existing PyCab PID."""
+    global pycab_unit
+
+    if len(pids) != 1:
+        logger.error("StevoDefib: Cannot adopt %s PyCab processes", len(pids))
+        return False
+
+    try:
+        cgroups = Path(f"/proc/{pids[0]}/cgroup").read_text()
+        units = {
+            part.removesuffix(".service")
+            for line in cgroups.splitlines()
+            for part in line.split(":", 2)[-1].split("/")
+            if part.startswith("stevocab-pycab-") and part.endswith(".service")
+        }
+        if len(units) != 1:
+            logger.error("StevoDefib: No unique PyCab unit for PID=%s", pids[0])
+            return False
+
+        unit = units.pop()
+        result = subprocess.run(
+            ["systemctl", "--user", "is-active", f"{unit}.service"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode != 0 or result.stdout.strip() != "active":
+            logger.error("StevoDefib: PyCab unit %s is not active", unit)
+            return False
+
+        pycab_unit = unit
+        logger.info("StevoDefib: Adopted existing PyCab unit %s.service", unit)
+        return True
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.error("StevoDefib: PyCab unit adoption failed: %s", exc)
+        return False
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO,
@@ -499,10 +538,9 @@ def main():
         pids = find_pycab_processes()
 
         if pids:
-            logger.error(
-                "StevoDefib: PyCab already running at startup: %s",
-                pids,
-            )
+            logger.info("StevoDefib: PyCab already running at startup: %s", pids)
+            if not adopt_pycab_unit(pids):
+                logger.error("StevoDefib: Unable to adopt running PyCab unit")
         else:
             restart_pycab()
     else:
