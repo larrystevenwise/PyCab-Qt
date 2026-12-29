@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 #
 import logging
+import os
 from pytrain import *
 from threading import Thread
 from time import sleep
@@ -127,6 +128,37 @@ def stevocab_thread(logger):
     thumb2_updown = AnalogIn(ads, 2)
     thumb2_leftright = AnalogIn(ads, 3)
 
+    # Throttle HUD is a short-lived child of PyCab, not a service.
+    hud_process = None
+
+    def show_throttle_target(target):
+        nonlocal hud_process
+
+        if hud_process is not None and hud_process.poll() is None:
+            try:
+                os.write(hud_process.stdin.fileno(), f"{target}\n".encode())
+                return
+            except (BrokenPipeError, BlockingIOError, OSError, ValueError):
+                # HUD is optional; never block throttle control.
+                pass
+
+        if hud_process is not None:
+            if hud_process.stdin:
+                hud_process.stdin.close()
+            hud_process = None
+
+        try:
+            hud_process = subprocess.Popen(
+                [sys.executable, str(Path(__file__).with_name("stevohud.py")), str(target)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            os.set_blocking(hud_process.stdin.fileno(), False)
+        except OSError as exc:
+            logger.warning("StevoHUD launch failed: %s", exc)
+            hud_process = None
+
     #
     # Rotary callbacks
     #
@@ -158,6 +190,7 @@ def stevocab_thread(logger):
         state.speed_pending = True
 
         logger.info("PENDING SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
+        show_throttle_target(state.pending_target_speed)
 
     def toggle_direction():
         from pytrain import CommandReq, TMCC2EngineCommandEnum
@@ -595,6 +628,8 @@ def stevocab_thread(logger):
                 CommandReq.send_request(
                     SequenceCommandEnum.RAMP_SPEED_SEQ, state.tmcc_id, state.pending_target_speed, CommandScope.ENGINE
                 )
+                if hud_process is not None and hud_process.poll() is None:
+                    hud_process.terminate()
 
         sleep(0.05)
 
