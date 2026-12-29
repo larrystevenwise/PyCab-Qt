@@ -247,9 +247,20 @@ def restart_pycab():
         f"--unit={unit_name}",
         "--property=KillSignal=SIGKILL",
         "--property=Type=exec",
+        "--property=WorkingDirectory=/home/swise/Railroad/venvs/pycab",
         "--setenv=DISPLAY=:0",
         "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
-        "/home/swise/launch_pycab.bash",
+        "--setenv=WAYLAND_DISPLAY=wayland-0",
+        "/home/swise/Railroad/venvs/pycab/bin/python",
+        "-m", "pytrain_ui.qt.pycab",
+        "-base", "192.168.86.76",
+        "-scale-by", "0.9",
+        "-row-height", "small",
+        "-scope", "engine",
+        "-startup", "remember",
+        "-full-screen",
+        "-buttons_file",
+        "/home/swise/Railroad/src/PyCab-QT/stevocab/stevocab_buttons.py",
     ]
 
     try:
