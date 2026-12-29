@@ -430,92 +430,61 @@ def stevocab_thread(logger):
     HELP_LEFT_THRESHOLD = 6000
     STATUS_RIGHT_THRESHOLD = 20000
 
+    # Latched Help / Status panels: activate to toggle, release does nothing.
     status_process = None
+    help_process = None
 
-    def status_activated():
-        nonlocal status_process
+    def stop_panel(proc):
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        return None
 
-        if status_process is not None:
-            if status_process.poll() is None:
-                return
-            status_process = None
-
-        script = Path(__file__).with_name("stevostatus.py")
-
+    def launch_panel(filename, name):
+        script = Path(__file__).with_name(filename)
         try:
-            status_process = subprocess.Popen(
+            proc = subprocess.Popen(
                 [sys.executable, str(script)],
                 stdin=subprocess.DEVNULL,
             )
-            logger.info("StevoStatus: ACTIVATED pid=%s", status_process.pid)
+            logger.info("%s: ACTIVATED pid=%s", name, proc.pid)
+            return proc
         except OSError:
-            logger.exception("StevoStatus: launch failed")
+            logger.exception("%s: launch failed", name)
+            return None
 
-    def status_released():
-        nonlocal status_process
-
-        if status_process is None:
+    def status_activated():
+        nonlocal status_process, help_process
+        if status_process is not None and status_process.poll() is None:
+            status_process = stop_panel(status_process)
+            logger.info("StevoStatus: CLOSED")
             return
-
-        if status_process.poll() is None:
-            status_process.terminate()
-            try:
-                status_process.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                status_process.kill()
-                status_process.wait()
-
         status_process = None
-        logger.info("StevoStatus: RELEASED")
+        help_process = stop_panel(help_process)
+        status_process = launch_panel("stevostatus.py", "StevoStatus")
+
+    def help_activated():
+        nonlocal status_process, help_process
+        if help_process is not None and help_process.poll() is None:
+            help_process = stop_panel(help_process)
+            logger.info("StevoHelp: CLOSED")
+            return
+        help_process = None
+        status_process = stop_panel(status_process)
+        help_process = launch_panel("stevohelp.py", "StevoHelp")
 
     status_action = AxisAction(
         on_activate=status_activated,
-        on_release=status_released,
+        on_release=lambda: None,
     )
-
-    help_process = None
-
-    def help_activated():
-        nonlocal help_process
-
-        if help_process is not None:
-            if help_process.poll() is None:
-                return
-            help_process = None
-
-        script = Path(__file__).with_name("stevohelp.py")
-
-        try:
-            help_process = subprocess.Popen(
-                [sys.executable, str(script)],
-                stdin=subprocess.DEVNULL,
-            )
-            logger.info("StevoHelp: ACTIVATED pid=%s", help_process.pid)
-        except OSError:
-            logger.exception("StevoHelp: launch failed")
-
-    def help_released():
-        nonlocal help_process
-
-        if help_process is None:
-            return
-
-        if help_process.poll() is None:
-            help_process.terminate()
-            try:
-                help_process.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                help_process.kill()
-                help_process.wait()
-
-        help_process = None
-        logger.info("StevoHelp: RELEASED")
-
     help_action = AxisAction(
         on_activate=help_activated,
-        on_release=help_released,
+        on_release=lambda: None,
     )
-
     pytrain_state = None
 
     def engine_changed(selection):

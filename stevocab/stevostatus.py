@@ -4,9 +4,12 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+import psutil
+import re
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QTabWidget, QVBoxLayout, \
+    QWidget, QHeaderView, QTableWidget, QTableWidgetItem, QPlainTextEdit
 
 
 def read_text(path):
@@ -92,46 +95,361 @@ class StevoStatus(QWidget):
             QLabel#subtitle { color: #aeb5bf; font-size: 13px; }
             QLabel#reading { background-color: #102858; border: 1px solid #6385af;
                              border-radius: 9px; padding: 11px; font-size: 19px; }
+            QTabWidget::pane {
+                border: 1px solid #6385af;
+            }
+            QTabBar::tab {
+                background: #102858;
+                color: #f4f6f8;
+                border: 2px solid #6385af;
+                border-bottom: none;
+                border-top-left-radius: 7px;
+                border-top-right-radius: 7px;
+                padding: 12px 5px;
+                font-size: 16px;
+                font-weight: bold;
+            }
+
+            QTabBar::tab:selected {
+                background: #78bff0;
+                color: #0d1f58;
+                border-color: #78bff0;
+            }
+
+            QTabBar::tab:!selected {
+                margin-top: 4px;
+            }
+            QTableWidget {
+                font-size: 19px;
+                color: #f4f6f8;
+                background-color: #102858;
+            }
+
+            QHeaderView::section {
+                font-size: 19px;
+                font-weight: bold;
+                color: #78bff0;
+                background-color: #0d1f58;
+                padding: 4px;
+            }
         ''')
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 24, 14, 24)
-        layout.setSpacing(12)
-        title = QLabel('STEVOSTATUS')
-        title.setObjectName('title')
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(title)
-        subtitle = QLabel('StevoCab 1.0  |  System Health')
-        subtitle.setObjectName('subtitle')
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(subtitle)
-        self.readings = {}
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
 
-        for key in ('CPU', 'Temperature', 'Memory', 'Uptime', 'StevoDefib'):
-            label = QLabel(f'{key}: ...')
-            label.setObjectName('reading')
-            layout.addWidget(label)
-            self.readings[key] = label
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
 
-            if key == 'CPU':
-                self.cores_label = QLabel("CPU cores: initializing...")
-                self.cores_label.setObjectName("reading")
-                layout.addWidget(self.cores_label)
+        system_page = QWidget()
+        system_layout = QVBoxLayout(system_page)
+        system_layout.setContentsMargins(6, 8, 6, 8)
+        system_layout.setSpacing(10)
 
-        layout.addStretch()
-        footer = QLabel('Read-only diagnostics  |  Phase 1')
-        footer.setObjectName('subtitle')
-        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(footer)
+        self.tabs.addTab(system_page, "System")
+
+        # Processes tab
+        process_page = QWidget()
+        process_layout = QVBoxLayout(process_page)
+
+        self.process_table = QTableWidget(0, 5)
+        self.process_table.setHorizontalHeaderLabels(
+            ["Process", "PID", "CPU%", "MB", "TH"]
+        )
+        self.process_table.verticalHeader().setVisible(False)
+        self.process_table.verticalHeader().setDefaultSectionSize(38)
+        self.process_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+        self.process_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+
+        header = self.process_table.horizontalHeader()
+        header.setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Stretch
+        )
+
+        for column in range(1, 5):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents
+            )
+
+        process_layout.addWidget(self.process_table)
+        self.tabs.addTab(process_page, "Processes")
+
+        # Threads tab
+        thread_page = QWidget()
+        self.thread_page = thread_page
+        thread_layout = QVBoxLayout(thread_page)
+
+        self.thread_table = QTableWidget(0, 3)
+        self.thread_table.setHorizontalHeaderLabels(
+            ["Process", "TID", "CPU%"]
+        )
+
+        self.thread_table.verticalHeader().setVisible(False)
+        self.thread_table.verticalHeader().setDefaultSectionSize(38)
+
+        self.thread_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        header = self.thread_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+
+        self.thread_table.setColumnWidth(0, 145)
+        self.thread_table.setColumnWidth(1, 105)
+        self.thread_table.setColumnWidth(2, 90)
+
+        thread_layout.addWidget(self.thread_table)
+        self.tabs.addTab(thread_page, "Threads")
+
+        # Logs tab
+        self.logs_page = QWidget()
+        logs_layout = QVBoxLayout(self.logs_page)
+
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setLineWrapMode(
+            #QPlainTextEdit.LineWrapMode.WidgetWidth
+            QPlainTextEdit.LineWrapMode.NoWrap
+        )
+        self.log_view.setStyleSheet("""
+            QPlainTextEdit {
+                background-color: #102858;
+                color: #f4f6f8;
+                font-family: monospace;
+                font-size: 14px;
+                border: 1px solid #6385af;
+            }
+        """)
+
+        logs_layout.addWidget(self.log_view)
+        self.tabs.addTab(self.logs_page, "Logs")
+        self.system_table = QTableWidget(9, 2)
+        self.system_table.setHorizontalHeaderLabels(["Metric", "Value"])
+
+        self.system_table.verticalHeader().setVisible(False)
+        self.system_table.verticalHeader().setDefaultSectionSize(38)
+
+        self.system_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.system_table.setSelectionMode(
+            QTableWidget.SelectionMode.NoSelection
+        )
+
+        header = self.system_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+
+        self.system_table.setColumnWidth(0, 145)
+        self.system_table.setColumnWidth(1, 205)
+
+        self.system_metrics = [
+            "CPU",
+            "Core 0",
+            "Core 1",
+            "Core 2",
+            "Core 3",
+            "Temperature",
+            "Memory",
+            "Uptime",
+            "StevoDefib",
+        ]
+
+        for row, metric in enumerate(self.system_metrics):
+            self.system_table.setItem(
+                row, 0, QTableWidgetItem(metric)
+            )
+            self.system_table.setItem(
+                row, 1, QTableWidgetItem("...")
+            )
+
+        system_layout.addWidget(self.system_table)
         try:
             self.previous_cpu = cpu_times()
             self.previous_cores = core_times()
         except (IndexError, ValueError):
             self.previous_cpu = None
             self.previous_cores = {}
+        self.previous_threads = {}
+        self.previous_thread_time = None
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.refresh)
         self.tick.start(2000)
         self.refresh()
+
+
+    def refresh_processes(self):
+        processes = []
+
+        for proc in psutil.process_iter(
+            ["pid", "cmdline", "memory_info", "num_threads"]
+        ):
+            try:
+                cmdline = proc.info["cmdline"] or []
+                command = " ".join(cmdline).lower()
+
+                if "stevodefib.py" in command:
+                    name = "StevoDefib"
+                elif "pytrain_ui.qt.haptic_output" in command:
+                    name = "Haptic"
+                elif "pytrain_ui.qt.pycab" in command:
+                    name = "PyCab"
+                elif "stevostatus" in command:
+                    name = "StevoStatus"
+                elif "stevohelp" in command:
+                    name = "StevoHelp"
+                else:
+                    continue
+
+                memory = proc.info["memory_info"]
+                rss = memory.rss / (1024 * 1024) if memory else 0
+
+                processes.append((
+                    name,
+                    proc.info["pid"],
+                    proc.cpu_percent(interval=None),
+                    rss,
+                    proc.info["num_threads"] or 0,
+                ))
+
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+
+        processes.sort(key=lambda p: p[0])
+
+        self.process_table.setRowCount(len(processes))
+
+        for row, (name, pid, cpu, rss, threads) in enumerate(processes):
+            values = [
+                name,
+                str(pid),
+                f"{cpu:.1f}",
+                f"{rss:.1f}",
+                str(threads),
+            ]
+
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+
+                if column > 0:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignCenter
+                    )
+
+                self.process_table.setItem(row, column, item)
+
+
+    def refresh_threads(self):
+        import time
+
+        now = time.monotonic()
+        elapsed = (
+            now - self.previous_thread_time
+            if self.previous_thread_time is not None
+            else 0
+        )
+
+        current_threads = {}
+        rows = []
+
+        for proc in psutil.process_iter(["pid", "cmdline"]):
+            try:
+                command = " ".join(
+                    proc.info["cmdline"] or []
+                ).lower()
+
+                if "stevodefib.py" in command:
+                    name = "Defib"
+                elif "pytrain_ui.qt.haptic_output" in command:
+                    name = "Haptic"
+                elif "pytrain_ui.qt.pycab" in command:
+                    name = "PyCab"
+                elif "stevostatus" in command:
+                    name = "Status"
+                elif "stevohelp" in command:
+                    name = "Help"
+                else:
+                    continue
+
+                for thread in proc.threads():
+                    key = (proc.pid, thread.id)
+                    cpu_time = thread.user_time + thread.system_time
+
+                    current_threads[key] = cpu_time
+                    previous = self.previous_threads.get(key)
+
+                    cpu = (
+                        100 * (cpu_time - previous) / elapsed
+                        if previous is not None and elapsed > 0
+                        else 0
+                    )
+
+                    rows.append((name, thread.id, max(0, cpu)))
+
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+
+        self.previous_threads = current_threads
+        self.previous_thread_time = now
+
+        rows.sort(key=lambda row: row[2], reverse=True)
+
+        self.thread_table.setRowCount(len(rows))
+
+        for row, (name, tid, cpu) in enumerate(rows):
+            values = [name, str(tid), f"{cpu:.1f}"]
+
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+
+                if column > 0:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignCenter
+                    )
+
+                self.thread_table.setItem(row, column, item)
+
+    def refresh_logs(self):
+        try:
+            result = subprocess.run(
+                [
+                    "journalctl",
+                    "-u", "stevodefib.service",
+                    "-n", "30",
+                    "--no-pager",
+                    "--output=cat",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=1,
+                check=False,
+            )
+
+            if result.returncode == 0:
+                lines = []
+
+                for line in result.stdout.splitlines():
+                    line = re.sub(
+                        r"^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}:\d{2}),\d{3}",
+                        r"\1",
+                        line,
+                    )
+                    lines.append(line)
+
+                self.log_view.setPlainText("\n".join(lines))
+            else:
+                self.log_view.setPlainText(
+                    result.stderr or "Unable to read journal"
+                )
+
+        except (OSError, subprocess.TimeoutExpired):
+            self.log_view.setPlainText(
+                "StevoDefib journal unavailable"
+            )
+
 
     def refresh(self):
         try:
@@ -164,21 +482,29 @@ class StevoStatus(QWidget):
                 core_usage.append(f"{name}: N/A")
 
         self.previous_cores = current_cores
-
-        self.cores_label.setText(
-            "    ".join(core_usage[:2])
-            + "\n"
-            + "    ".join(core_usage[2:])
-        )
         values = {
-            'CPU': usage,
-            'Temperature': temperature(),
-            'Memory': memory_usage(),
-            'Uptime': uptime(),
-            'StevoDefib': defib_status(),
+            "CPU": usage,
+            "Temperature": temperature(),
+            "Memory": memory_usage(),
+            "Uptime": uptime(),
+            "StevoDefib": defib_status(),
         }
-        for key, value in values.items():
-            self.readings[key].setText(f'{key}:  {value}')
+
+        for index, core in enumerate(core_usage[:4]):
+            values[f"Core {index}"] = core.split(": ", 1)[-1]
+
+        for row, metric in enumerate(self.system_metrics):
+            self.system_table.item(row, 1).setText(
+                values.get(metric, "N/A")
+            )
+        self.refresh_processes()
+        if self.tabs.currentWidget() is self.thread_page:
+            self.refresh_threads()
+        elif self.tabs.currentWidget() is self.logs_page:
+            self.refresh_logs()
+        else:
+            self.previous_threads = {}
+            self.previous_thread_time = None
 
 
 def main():

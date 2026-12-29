@@ -28,8 +28,8 @@ CONTROLS = [
         "actions": [
             ("Up", "Boost (momentary)"),
             ("Down", "Brake (momentary)"),
-            ("Left (hold)", "Show Help"),
-            ("Right (hold)", "Show Status"),
+            ("Left", "Toggle Help on/off"),
+            ("Right", "Toggle Status on/off"),
         ],
     },
     {
