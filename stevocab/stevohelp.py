@@ -35,7 +35,7 @@ CONTROLS = [
     {
         "name": "RIGHT THUMBSTICK",
         "actions": [
-            ("Up", "Bell (momentary)"),
+            ("Up", "Bell ding, on/off (hold 1 sec)"),
             ("Down", "Whistle (momentary)"),
             ("Left", "Rear coupler"),
             ("Right", "Front coupler"),
