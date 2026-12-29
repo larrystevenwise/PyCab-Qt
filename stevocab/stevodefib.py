@@ -36,6 +36,7 @@ HOLD_SECONDS = 3.0
 
 logger = logging.getLogger("stevodefib")
 shutdown = Event()
+pycab_unit = None
 
 def wait_for_desktop(timeout=60):
     """Wait for labwc to become available, with a bounded timeout."""
@@ -209,6 +210,8 @@ def watch_pycab_startup(unit_name, splash, startup_time):
 
 
 def restart_pycab():
+    global pycab_unit
+
     unit_name = f"stevocab-pycab-{uuid.uuid4().hex[:8]}"
 
     logger.info("StevoDefib: Restarting PyCab")
@@ -242,6 +245,7 @@ def restart_pycab():
         "--collect",
         "--user",
         f"--unit={unit_name}",
+        "--property=KillSignal=SIGKILL",
         "--property=Type=exec",
         "--setenv=DISPLAY=:0",
         "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
@@ -259,6 +263,7 @@ def restart_pycab():
             env=env,
         )
 
+        pycab_unit = unit_name
         logger.info("StevoDefib: PyCab launch requested")
 
     except subprocess.CalledProcessError as exc:
@@ -449,6 +454,32 @@ def recovery_requested():
         logger.error("StevoDefib: PyCab termination failed")
 
 
+def stop_pycab_unit():
+    """Stop the transient PyCab unit launched by this StevoDefib instance."""
+    global pycab_unit
+
+    if pycab_unit is None:
+        return
+
+    unit = f"{pycab_unit}.service"
+    env = os.environ.copy()
+    env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+
+    try:
+        subprocess.run(
+            ["systemctl", "--user", "stop", unit],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=env,
+        )
+        logger.info("StevoDefib: Stopped PyCab unit %s", unit)
+        pycab_unit = None
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        logger.error("StevoDefib: Failed to stop PyCab unit %s: %s", unit, exc)
+
+
 def terminate(signum, frame):
     logger.info("StevoDefib: shutting down")
     shutdown.set()
@@ -498,6 +529,7 @@ def main():
 
         shutdown.wait()
 
+    stop_pycab_unit()
     logger.info("StevoDefib stopped")
 
 
