@@ -128,24 +128,14 @@ def stevocab_thread(logger):
     thumb2_updown = AnalogIn(ads, 2)
     thumb2_leftright = AnalogIn(ads, 3)
 
-    # Throttle HUD is a short-lived child of PyCab, not a service.
+    # Throttle HUD is a persistent child of PyCab, not a service.
     hud_process = None
 
-    def show_throttle_target(target):
+    def start_hud():
         nonlocal hud_process
 
         if hud_process is not None and hud_process.poll() is None:
-            try:
-                os.write(hud_process.stdin.fileno(), f"{target}\n".encode())
-                return
-            except (BrokenPipeError, BlockingIOError, OSError, ValueError):
-                # HUD is optional; never block throttle control.
-                pass
-
-        if hud_process is not None:
-            if hud_process.stdin:
-                hud_process.stdin.close()
-            hud_process = None
+            return
 
         try:
             hud_process = subprocess.Popen(
@@ -155,10 +145,21 @@ def stevocab_thread(logger):
                 stderr=subprocess.DEVNULL,
             )
             os.set_blocking(hud_process.stdin.fileno(), False)
-            os.write(hud_process.stdin.fileno(), f"{target}\n".encode())
         except OSError as exc:
             logger.warning("StevoHUD launch failed: %s", exc)
             hud_process = None
+
+    def show_throttle_target(target):
+        start_hud()
+
+        if hud_process is not None and hud_process.poll() is None:
+            try:
+                os.write(hud_process.stdin.fileno(), f"{target}\n".encode())
+            except (BrokenPipeError, BlockingIOError, OSError, ValueError):
+                pass
+
+    # Start HUD hidden, ready for throttle input.
+    start_hud()
 
     #
     # Rotary callbacks
