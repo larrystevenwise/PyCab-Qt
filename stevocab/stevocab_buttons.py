@@ -149,12 +149,13 @@ def stevocab_thread(logger):
 
         try:
             hud_process = subprocess.Popen(
-                [sys.executable, str(Path(__file__).with_name("stevohud.py")), str(target)],
+                [sys.executable, str(Path(__file__).with_name("stevohud.py"))],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             os.set_blocking(hud_process.stdin.fileno(), False)
+            os.write(hud_process.stdin.fileno(), f"{target}\n".encode())
         except OSError as exc:
             logger.warning("StevoHUD launch failed: %s", exc)
             hud_process = None
@@ -629,7 +630,10 @@ def stevocab_thread(logger):
                     SequenceCommandEnum.RAMP_SPEED_SEQ, state.tmcc_id, state.pending_target_speed, CommandScope.ENGINE
                 )
                 if hud_process is not None and hud_process.poll() is None:
-                    hud_process.terminate()
+                    try:
+                        os.write(hud_process.stdin.fileno(), b"HIDE\n")
+                    except (BrokenPipeError, BlockingIOError, OSError, ValueError):
+                        pass
 
         sleep(0.05)
 

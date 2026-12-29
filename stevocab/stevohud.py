@@ -36,7 +36,7 @@ class StevoHUD(QWidget):
 
         self.idle_timer = QTimer(self)
         self.idle_timer.setSingleShot(True)
-        self.idle_timer.timeout.connect(QApplication.quit)
+        self.idle_timer.timeout.connect(self.hide)
 
         self.pending = b""
         self.fd = sys.stdin.fileno()
@@ -72,7 +72,14 @@ class StevoHUD(QWidget):
         self.pending += chunk
         while b"\n" in self.pending:
             line, self.pending = self.pending.split(b"\n", 1)
-            self.show_target(line.decode("utf-8", errors="replace").strip())
+            command = line.decode("utf-8", errors="replace").strip()
+
+            if command == "HIDE":
+                self.idle_timer.stop()
+                self.hide()
+            else:
+                self.show_target(command)
+
         if len(self.pending) > 4096:
             self.pending = b""  # discard malformed/oversized input
 
