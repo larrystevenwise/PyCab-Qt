@@ -9,7 +9,10 @@ import re
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QTabWidget, QVBoxLayout, \
-    QWidget, QHeaderView, QTableWidget, QTableWidgetItem, QPlainTextEdit
+    QWidget, QHeaderView, QTableWidget, QTableWidgetItem, QPlainTextEdit, \
+    QLabel, QRadioButton, QButtonGroup
+
+from stevocab_config import read_throttle_mode, write_throttle_mode
 
 
 def read_text(path):
@@ -226,6 +229,34 @@ class StevoStatus(QWidget):
 
         logs_layout.addWidget(self.log_view)
         self.tabs.addTab(self.logs_page, "Logs")
+
+        # Settings tab: save mode now; PyCab reads it on its next start.
+        settings_page = QWidget()
+        settings_layout = QVBoxLayout(settings_page)
+        settings_layout.setSpacing(16)
+        heading = QLabel("Throttle Mode")
+        heading.setStyleSheet("font-size: 23px; font-weight: bold; color: #78bff0;")
+        settings_layout.addWidget(heading)
+
+        self.ramp_radio = QRadioButton("RAMP")
+        self.absolute_radio = QRadioButton("ABSOLUTE")
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.addButton(self.ramp_radio)
+        self.mode_group.addButton(self.absolute_radio)
+        for radio in (self.ramp_radio, self.absolute_radio):
+            radio.setStyleSheet("font-size: 21px; spacing: 12px;")
+            settings_layout.addWidget(radio)
+
+        mode = read_throttle_mode()
+        (self.absolute_radio if mode == "absolute" else self.ramp_radio).setChecked(True)
+        self.settings_message = QLabel("Select a mode to save. Restart PyCab to apply.")
+        self.settings_message.setWordWrap(True)
+        self.settings_message.setStyleSheet("font-size: 17px; color: #aeb5bf;")
+        settings_layout.addWidget(self.settings_message)
+        settings_layout.addStretch()
+        self.ramp_radio.clicked.connect(lambda: self.save_throttle_mode("ramp"))
+        self.absolute_radio.clicked.connect(lambda: self.save_throttle_mode("absolute"))
+        self.tabs.addTab(settings_page, "Settings")
         self.system_table = QTableWidget(9, 2)
         self.system_table.setHorizontalHeaderLabels(["Metric", "Value"])
 
@@ -280,6 +311,16 @@ class StevoStatus(QWidget):
         self.tick.start(2000)
         self.refresh()
 
+
+    def save_throttle_mode(self, mode):
+        try:
+            write_throttle_mode(mode)
+        except (OSError, ValueError) as exc:
+            self.settings_message.setText(f"Save failed: {exc}")
+            saved = read_throttle_mode()
+            (self.absolute_radio if saved == "absolute" else self.ramp_radio).setChecked(True)
+        else:
+            self.settings_message.setText("Saved. Restart PyCab with the red button to apply.")
 
     def refresh_processes(self):
         processes = []
