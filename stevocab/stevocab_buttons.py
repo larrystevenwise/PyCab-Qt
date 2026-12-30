@@ -678,12 +678,15 @@ def stevocab_thread(logger):
 
             # Help/Status remain available for every engine type.
             if not allow_engine_control_on_selection(pytrain_state):
-                state.boost_active = False
-                state.brake_active = False
                 if not allow_throttle_control():
                     state.speed_pending = False
-                if (t1_ud != STICK_CENTER or t2_ud != STICK_CENTER
-                        or t2_lr != STICK_CENTER):
+                if tmcc1_selected():
+                    process_boost_brake(t1_ud, state)
+                else:
+                    state.boost_active = False
+                    state.brake_active = False
+                if (t2_ud != STICK_CENTER or t2_lr != STICK_CENTER
+                        or (t1_ud != STICK_CENTER and not tmcc1_selected())):
                     allow_engine_control()  # Rate-limited HUD warning.
             else:
                 process_quilling(t2_ud, state)
@@ -691,17 +694,18 @@ def stevocab_thread(logger):
                 process_coupler(t2_lr, state)
                 process_boost_brake(t1_ud, state)
 
-                now = monotonic()
+            now = monotonic()
+            boost_enum = TMCC1EngineCommandEnum if tmcc1_selected() else TMCC2EngineCommandEnum
 
-                if state.boost_active and now - state.last_boost_send > BOOST_PERIOD:
-                    logger.info("BOOST_SPEED TMCC_ID=%s", state.tmcc_id)
-                    CommandReq(TMCC2EngineCommandEnum.BOOST_SPEED, state.tmcc_id).send()
-                    state.last_boost_send = now
+            if state.boost_active and now - state.last_boost_send > BOOST_PERIOD:
+                logger.info("BOOST_SPEED TMCC_ID=%s", state.tmcc_id)
+                CommandReq(boost_enum.BOOST_SPEED, state.tmcc_id).send()
+                state.last_boost_send = now
 
-                if state.brake_active and now - state.last_brake_send > BOOST_PERIOD:
-                    logger.info("BRAKE_SPEED TMCC_ID=%s", state.tmcc_id)
-                    CommandReq(TMCC2EngineCommandEnum.BRAKE_SPEED, state.tmcc_id).send()
-                    state.last_brake_send = now
+            if state.brake_active and now - state.last_brake_send > BOOST_PERIOD:
+                logger.info("BRAKE_SPEED TMCC_ID=%s", state.tmcc_id)
+                CommandReq(boost_enum.BRAKE_SPEED, state.tmcc_id).send()
+                state.last_brake_send = now
 
         for state in list(engine_db.values()):
             if not state.speed_pending:
