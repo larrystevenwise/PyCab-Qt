@@ -256,9 +256,7 @@ def stevocab_thread(logger):
             show_throttle_target(state.pending_target_speed)
 
     def toggle_direction():
-        from pytrain import CommandReq, TMCC2EngineCommandEnum
-
-        if not allow_engine_control():
+        if not allow_throttle_control():
             return
 
         state = current_engine_state()
@@ -266,18 +264,18 @@ def stevocab_thread(logger):
         if state is None or pytrain_state is None:
             return
 
-        # Determine opposite direction
-        if pytrain_state.direction == TMCC2EngineCommandEnum.FORWARD_DIRECTION:
-            new_dir = TMCC2EngineCommandEnum.REVERSE_DIRECTION
+        command = TMCC1EngineCommandEnum if tmcc1_selected() else TMCC2EngineCommandEnum
+        if getattr(pytrain_state.direction, "name", None) == "FORWARD_DIRECTION":
+            new_dir = command.REVERSE_DIRECTION
         else:
-            new_dir = TMCC2EngineCommandEnum.FORWARD_DIRECTION
+            new_dir = command.FORWARD_DIRECTION
 
         # Cancel pending throttle changes
         state.pending_target_speed = 0
         state.speed_pending = False
 
         # Stop locomotive before changing direction
-        CommandReq(TMCC2EngineCommandEnum.ABSOLUTE_SPEED, state.tmcc_id, 0).send()
+        send_absolute_speed(state.tmcc_id, 0)
 
         CommandReq(new_dir, state.tmcc_id).send()
 
