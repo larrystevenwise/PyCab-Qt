@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 from pytrain_ui import cab_selection
+from pytrain.protocol.constants import ControlType
 
 # PyCab loads this file via runpy; ensure local modules are importable.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -84,6 +85,7 @@ def stevocab_thread(logger):
     logger.info("StevoCab throttle mode: %s", throttle_mode)
 
     engine_db = {}
+    last_unsupported_notice = 0.0
 
     def current_engine_state():
         selection = cab_selection.current
@@ -98,6 +100,27 @@ def stevocab_thread(logger):
             logger.info("Discovered engine %s", tmcc_id)
 
         return engine_db[tmcc_id]
+
+    def allow_engine_control_on_selection(engine_state):
+        if engine_state is None:
+            return False
+        kind = engine_state.control_type
+        return kind is None or ControlType.by_value(kind).is_legacy
+
+    def allow_engine_control():
+        nonlocal last_unsupported_notice
+        if pytrain_state is None:
+            return False
+        control_type = pytrain_state.control_type
+        if control_type is None:
+            return True  # Match PyCab's default to Legacy.
+        if ControlType.by_value(control_type).is_legacy:
+            return True
+        now = monotonic()
+        if now - last_unsupported_notice >= 2.0:
+            show_hud_message("TMCC1 NOT SUPPORTED YET")
+            last_unsupported_notice = now
+        return False
 
     #
     # EC11 Rotary Encoder
@@ -166,6 +189,14 @@ def stevocab_thread(logger):
             except (BrokenPipeError, BlockingIOError, OSError, ValueError):
                 pass
 
+    def show_hud_message(message):
+        start_hud()
+        if hud_process is not None and hud_process.poll() is None:
+            try:
+                os.write(hud_process.stdin.fileno(), f"MSG:{message}\n".encode())
+            except (BrokenPipeError, BlockingIOError, OSError, ValueError):
+                pass
+
     # Start HUD hidden, ready for throttle input.
     start_hud()
 
@@ -174,6 +205,9 @@ def stevocab_thread(logger):
     #
 
     def speed_changed():
+        if not allow_engine_control():
+            encoder.steps = 0
+            return
 
         state = current_engine_state()
         if state is None:
@@ -211,6 +245,9 @@ def stevocab_thread(logger):
 
     def toggle_direction():
         from pytrain import CommandReq, TMCC2EngineCommandEnum
+
+        if not allow_engine_control():
+            return
 
         state = current_engine_state()
 
@@ -260,6 +297,9 @@ def stevocab_thread(logger):
         if thumb2_btn.is_pressed:
             return
 
+        if not allow_engine_control():
+            return
+
         state = current_engine_state()
         if state is None:
             return
@@ -276,6 +316,9 @@ def stevocab_thread(logger):
 
     def crossing_whistle():
         if thumb1_btn.is_pressed:
+            return
+
+        if not allow_engine_control():
             return
 
         state = current_engine_state()
@@ -555,6 +598,9 @@ def stevocab_thread(logger):
         if state is None:
             return
 
+        if not allow_engine_control_on_selection(pytrain_state):
+            state.speed_pending = False
+
         if not state.speed_pending:
             state.pending_target_speed = pytrain_state.target_speed or 0
 
@@ -619,25 +665,36 @@ def stevocab_thread(logger):
             help_action.update(t1_lr <= HELP_LEFT_THRESHOLD)
             status_action.update(t1_lr >= STATUS_RIGHT_THRESHOLD)
 
-            process_quilling(t2_ud, state)
-            process_bell(t2_ud, state)
-            process_coupler(t2_lr, state)
-            process_boost_brake(t1_ud, state)
+            # Help/Status remain available for every engine type.
+            if not allow_engine_control_on_selection(pytrain_state):
+                state.boost_active = False
+                state.brake_active = False
+                state.speed_pending = False
+                if (t1_ud != STICK_CENTER or t2_ud != STICK_CENTER
+                        or t2_lr != STICK_CENTER):
+                    allow_engine_control()  # Rate-limited HUD warning.
+            else:
+                process_quilling(t2_ud, state)
+                process_bell(t2_ud, state)
+                process_coupler(t2_lr, state)
+                process_boost_brake(t1_ud, state)
 
-            now = monotonic()
+                now = monotonic()
 
-            if state.boost_active and now - state.last_boost_send > BOOST_PERIOD:
-                logger.info("BOOST_SPEED TMCC_ID=%s", state.tmcc_id)
-                CommandReq(TMCC2EngineCommandEnum.BOOST_SPEED, state.tmcc_id).send()
-                state.last_boost_send = now
+                if state.boost_active and now - state.last_boost_send > BOOST_PERIOD:
+                    logger.info("BOOST_SPEED TMCC_ID=%s", state.tmcc_id)
+                    CommandReq(TMCC2EngineCommandEnum.BOOST_SPEED, state.tmcc_id).send()
+                    state.last_boost_send = now
 
-            if state.brake_active and now - state.last_brake_send > BOOST_PERIOD:
-                logger.info("BRAKE_SPEED TMCC_ID=%s", state.tmcc_id)
-                CommandReq(TMCC2EngineCommandEnum.BRAKE_SPEED, state.tmcc_id).send()
-                state.last_brake_send = now
+                if state.brake_active and now - state.last_brake_send > BOOST_PERIOD:
+                    logger.info("BRAKE_SPEED TMCC_ID=%s", state.tmcc_id)
+                    CommandReq(TMCC2EngineCommandEnum.BRAKE_SPEED, state.tmcc_id).send()
+                    state.last_brake_send = now
 
         for state in list(engine_db.values()):
-            if throttle_mode == "ramp" and state.speed_pending and monotonic() - state.last_throttle_activity >= 0.150:
+            if not state.speed_pending:
+                continue
+            if throttle_mode == "ramp" and monotonic() - state.last_throttle_activity >= 0.150:
                 state.speed_pending = False
 
                 logger.info("RAMP_SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)

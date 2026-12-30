@@ -58,6 +58,11 @@ class StevoHUD(QWidget):
         self.show()
         self.idle_timer.start(5000)
 
+    def show_message(self, message):
+        self.label.setText(message)
+        self.show()
+        self.idle_timer.start(2000)
+
     def read_input(self, *_):
         try:
             chunk = os.read(self.fd, 4096)
@@ -74,7 +79,9 @@ class StevoHUD(QWidget):
             line, self.pending = self.pending.split(b"\n", 1)
             command = line.decode("utf-8", errors="replace").strip()
 
-            if command == "HIDE":
+            if command.startswith("MSG:"):
+                self.show_message(command[4:])
+            elif command == "HIDE":
                 self.idle_timer.stop()
                 self.hide()
             else:
