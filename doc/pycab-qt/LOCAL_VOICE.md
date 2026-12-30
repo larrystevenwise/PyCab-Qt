@@ -8,13 +8,15 @@ vocabulary, optional OpenAI text interpretation and the shared command session.
 PyTrain owns the live roster and command delivery. One existing runtime is shared;
 voice does not start another layout client or run benchmark scripts.
 
-MCP 0.9.13 includes accessory display commits through the shared selection bridge. Deck
+MCP 0.9.14 adds equipment-type browsing and live active/moving roster requests
+through optional host interfaces. It also includes accessory display commits
+through the shared selection bridge. Deck
 commands reuse the pane displaying the target across engines, trains, switches,
 routes, and accessories. A unique Show match displays directly in the cab;
 multiple matches open a filtered roster. Both singular and plural equipment
 words work.
 
-The 0.9.13 shared session also recognizes “equipment” in engine browse requests
+The 0.9.14 shared session also recognizes “equipment” in engine browse requests
 and matches “and”/“&” inside live railroad names. If a name has no literal match,
 a uniquely best spelling/phonetic suggestion can open the roster for a manual
 choice. Voice-only recovery of damaged display prefixes also requires live
@@ -23,11 +25,15 @@ leave the operating target unchanged, and block implicit controls until a real
 selection succeeds. Numeric IDs and model digits are not repaired; control
 resolution, bindings, model weights, and the prompt-token limit are unchanged.
 
+MCP 0.9.15 adds compatibility with Hugging Face Hub 2.8.0 while preserving
+Hub 1.x support. Verified cached speech models remain usable without network
+access. Publish that MCP release before installing the updated voice requirements.
+
 MCP 0.9.9 separates engine, train, and locomotive category words (including plurals)
 from named roster searches while retaining train scope and explicit TMCC IDs.
 
 The optional `voice` extra pins the shared library
-`pytrain-mcp[openai,local-voice]==0.9.13`. Publish MCP before building the
+`pytrain-mcp[openai,local-voice]==0.9.15`. Publish MCP before building the
 corresponding PyCab voice release. Version 0.9.8 adds frequency-ranked,
 token-aware roster hints, generic named/model browsing, 120-second clarification
 context, and route alignment by number or unique live name. Switch and route
@@ -44,7 +50,7 @@ python -m pip install "pycab-qt-nogpio[voice]"
 ```
 
 New Mac voice installations use the tested GUI wheel with `[voice]` and resolve
-MCP 0.9.13 from PyPI. Existing MCP 0.9.3 pilots retain their
+MCP 0.9.15 from PyPI. Existing MCP 0.9.3 pilots retain their
 installed dependency until rebuilt. The pilot checks the installed MCP version
 before starting. Normal Deck Flatpak updates package MCP and the Vulkan runtime; model weights remain in a persistent cache.
 Add `-voice` to Steam Launch Options to enable Deck voice. Without that flag, the
@@ -193,7 +199,7 @@ manual selection; otherwise the recognized name is kept so the user can edit it.
 match, it opens the roster with “Pacific” in the search box. “List” and “Find”
 always open the roster. No display/search request sends a physical control.
 A prior failed selection still blocks engine controls until a successful unique
-Show/Select or an explicit GUI selection. This routing uses shared MCP 0.9.13.
+Show/Select or an explicit GUI selection. This routing uses shared MCP 0.9.15.
 
 ## Mac microphone capture
 
@@ -226,3 +232,26 @@ that initiated it. Manual focus changes still cancel pending voice work.
 Accessory control follow uses the pinned shared MCP adapter. Versions before
 0.9.12 retain their existing switch/route/engine/train behavior.
 L4/R4 and all other physical bindings are unchanged.
+
+
+## Active and moving roster requests
+
+“Show active engines” (also “show my active engines” or “list active engines”)
+opens the engine roster with a live activity filter: reported startup or a
+reported speed above zero. “Show moving engines,” “show at speed engines,” and
+“show engines at speed” show only reported speeds above zero. Train equivalents
+use the train roster. Requested speed alone does not qualify an entry as moving.
+These are PyTrain state reports, not measurements of physical movement.
+
+No equipment is selected automatically and no operating command is sent. On the
+Deck, the roster opens in the focused pane and preserves both operating targets.
+Membership updates with reported state. An empty result says “No active engines”
+or “No moving engines” (or trains). The roster header names the activity filter;
+use its clear-search action to return to the ordinary roster. Typing a new name
+search or requesting an exact TMCC ID also clears the activity filter.
+
+The optional `request_roster_activity(scope, activity)` application interface
+marshals onto Qt like ordinary roster search. The shared MCP session invokes it
+without encoding commands in search text or guessing addresses. Older hosts
+report that activity filtering is unavailable. This feature requires the MCP
+release containing the new activity interface as well as this PyCab update.

@@ -2,7 +2,7 @@
 
 PyCab supports push-to-talk operation using the engines, trains, switches,
 accessories, and routes in your live roster. This guide describes builds using
-PyTrainMcp 0.9.13. Voice is optional for Python installations; Deck Flatpak updates
+PyTrainMcp 0.9.15. Voice is optional for Python installations; Deck Flatpak updates
 include its runtime. Ordinary Pi installations do not load a voice model.
 
 ## Contents
@@ -34,18 +34,37 @@ for the base setup.
 
 ### Mac GitHub installation
 
-From an existing checkout in its activated Python environment:
+Activate the Python environment used for the checkout and run commands from its
+top folder. For a fresh Mac installation, install the base and voice requirements
+together:
 
 ```sh
 python -m pip install -r requirements-nogpio.txt -r requirements-voice.txt
 python cli/pycab-qt.py -voice
 ```
 
-`requirements.txt` is the alternative standard PyTrain base; choose one base
-requirements file. The voice add-on includes the Mac build tools. Source checkouts
-build missing native speech resources on first launch; package wheels include
-those resources. See [Mac voice startup](pycab-qt/MAC_VOICE_STARTUP.md) for compiler
-requirements and advanced configuration.
+To add voice to an already working source installation, keep its existing base
+dependencies and install just the voice add-on:
+
+```sh
+python -m pip install -r requirements-voice.txt
+python cli/pycab-qt.py -voice
+```
+
+Each requirements file needs its own `-r`. The base file
+`requirements-nogpio.txt` installs the PyTrain core and graphical dependencies;
+`requirements-voice.txt` adds voice support, microphone capture, and CMake for
+the native source build. Installing the base requirements alone does not install
+voice support. When updating, rerun your chosen base requirements together with
+`-r requirements-voice.txt`.
+
+If an existing environment uses `requirements.txt` as its standard PyTrain base,
+keep that base and add `-r requirements-voice.txt`; install only one base variant
+in an environment. Source builds also need Apple's Command Line Tools and Git.
+Source checkouts build missing native speech resources on first launch; package
+wheels include those resources. See
+[Mac voice startup](pycab-qt/MAC_VOICE_STARTUP.md) for compiler requirements and
+advanced configuration.
 
 On Mac, the first Setup screen of `make_pycab` also offers **Enable local voice
 (Mac)**. Selecting it saves `-voice` in the launcher. Start normally without that
@@ -164,6 +183,22 @@ If neither pane matches, the focused pane displays the target. The other pane
 keeps its contents. An existing engine/train operating tab or selected Train Link
 car stays in place. Unsaved edits in the destination block the request instead
 of redirecting it. L4/R4 remain the talk keys.
+
+### Browse by type or activity
+
+Say **“Show my diesels,” “Show my diesel switchers,” “Show my steam engines,”**
+**“Show my electric engines,” “Show my crane cars,” “Show my freight cars,”** or
+**“Show my passenger cars.”** These use the live roster's reported equipment type.
+Singular/plural forms and “steam locomotives” are supported. Category requests
+open a roster for you to choose from, without changing your operating target.
+
+**“Show active engines”** includes engines reported as started or moving.
+**“Show moving engines,” “Show at speed engines,”** and **“Show engines at speed”**
+require reported speed above zero. Replace engines with trains for train rosters.
+The filter updates with reported state; these are not measurements of physical
+motion. An empty result says **“No active engines”** or **“No moving engines”**
+(and the corresponding train wording). Clear the roster filter to show all rows.
+No commands are sent by these browsing requests.
 
 ## Command examples
 

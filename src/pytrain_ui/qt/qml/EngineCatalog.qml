@@ -29,7 +29,7 @@ RosterPanel {
         else return false
         return true
     }
-    readonly property bool hasSearch: directTmccId > 0 || searchText.trim().length > 0
+    readonly property bool hasSearch: activityFilter.length > 0 || directTmccId > 0 || searchText.trim().length > 0
     readonly property string sortCaption: sortMode === "name" ? "Name" : sortMode === "road" ? "Road #" : "TMCC ID"
 
     function openSearchSort() {
@@ -38,6 +38,7 @@ RosterPanel {
     }
 
     function clearSearch() {
+        activityFilter = ""
         directTmccId = 0
         searchText = ""
     }
@@ -97,10 +98,15 @@ RosterPanel {
 
     property string sortMode: "tmcc"
     property string searchText: ""
+    property string activityFilter: ""
+    readonly property string activityCaption: activityFilter === "active" ? "Active" : activityFilter === "moving" ? "Moving" : ""
+    readonly property string emptyActivityText: "No " + activityFilter + (scope === "TRAIN" ? " trains" : " engines")
+    onDirectTmccIdChanged: if (directTmccId > 0) activityFilter = ""
     property int directTmccId: 0
     property string scope: "ENGINE"
     readonly property var targets: catalog ? (scope === "TRAIN" ? catalog.trains : catalog.engines) : []
     onScopeChanged: {
+        activityFilter = ""
         searchText = ""
         directTmccId = 0
         cancelTransientPanels()
@@ -146,6 +152,13 @@ RosterPanel {
         var needle = searchText.trim().toLowerCase()
         for (var i = 0; i < root.targets.length; ++i) {
             var engine = root.targets[i]
+            if (activityFilter === "active" && (engine.isActive !== true || engine.engineType === "POWER_DISTRICT"))
+                continue
+            if (activityFilter === "moving") {
+                const operating = catalog.operatingStates[root.scope + ":" + engine.tmccId]
+                if (!operating || !(operating.speed > 0))
+                    continue
+            }
             if (directTmccId > 0 && engine.tmccId !== directTmccId)
                 continue
             var searchable = (engine.roadName + " " + engine.roadNumber + " " + engine.tmccId + " " +
@@ -234,10 +247,10 @@ RosterPanel {
                 Layout.leftMargin: root.deckLayout ? deckToolsKey.width + rosterHeader.spacing : 0
                 compact: pageAllStop.compact
                 deckLayout: root.deckLayout
-                title: root.informationTitle || (root.scope === "TRAIN" ? "Trains" : "Engines")
+                title: root.informationTitle || ((root.activityCaption ? root.activityCaption + " " : "") + (root.scope === "TRAIN" ? "Trains" : "Engines"))
                 identity: root.informationIdentity || (root.filteredTargets().length + (root.scope === "TRAIN" ? " trains" : " engines"))
                 hasSearch: root.hasSearch
-                searchText: root.directTmccId > 0 ? "TMCC ID " + root.directTmccId : root.searchText.trim()
+                searchText: root.activityCaption || (root.directTmccId > 0 ? "TMCC ID " + root.directTmccId : root.searchText.trim())
                 onActivated: root.cabMenuRequested()
                 onSearchRequested: root.openSearchSort()
                 onClearRequested: root.clearSearch()
@@ -280,7 +293,7 @@ RosterPanel {
                     font.pixelSize: 26
                     selectByMouse: true
                     text: root.searchText
-                    onTextEdited: { root.directTmccId = 0; root.searchText = text }
+                    onTextEdited: { root.activityFilter = ""; root.directTmccId = 0; root.searchText = text }
                     onAccepted: {
                         if (/^[0-9]{1,4}$/.test(text) && Number(text) > 0)
                             root.requestAddress(Number(text))
@@ -339,6 +352,14 @@ RosterPanel {
             boundsBehavior: Flickable.StopAtBounds
             flickDeceleration: 1800
             model: rosterModel
+            Label {
+                objectName: "emptyActivityRosterMessage"
+                anchors.centerIn: parent
+                visible: root.activityFilter.length > 0 && root.rosterRows.length === 0
+                text: root.emptyActivityText
+                color: "#b9d5ec"
+                font.pixelSize: 24
+            }
 
             ScrollBar.vertical: ListScrollBar { id: rosterScrollBar; hideWhenNotNeeded: root.deckLayout; gutterGap: root.deckLayout ? 2 : 6 }
 

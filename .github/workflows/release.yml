@@ -58,9 +58,30 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Install Qt dependencies using signed Ubuntu sources only
+        shell: bash
+        run: |
+          set -euo pipefail
+          qt_ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$qt_ubuntu_sources"
+          qt_apt_lists=$(mktemp -d /tmp/pycab-qt-apt.XXXXXX)
+          trap 'sudo rm -rf -- "$qt_apt_lists"' EXIT
+          sudo chown root:root "$qt_apt_lists"
+          sudo chmod 755 "$qt_apt_lists"
+          qt_apt_options=(-o "Dir::Etc::sourcelist=$qt_ubuntu_sources" -o "Dir::Etc::sourceparts=-"
+                          -o "Dir::State::lists=$qt_apt_lists")
+          sudo apt-get "${qt_apt_options[@]}" update
+          sudo apt-get "${qt_apt_options[@]}" install -y libegl1 libopengl0 libxkbcommon0 libva-drm2 libva-x11-2 libpulse0 build-essential swig liblgpio-dev
       - run: python -m pip install build setuptools-scm twine
       - run: python -m build && python scripts/build_nogpio.py
       - run: python -m twine check dist/* dist-nogpio/*
+      - name: Validate the exact portable release wheels outside the checkout
+        run: python scripts/check_installed_wheel.py dist/*.whl dist-nogpio/*.whl --output "$RUNNER_TEMP/installed-wheel-results"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-portable-wheel-results
+          path: ${{ runner.temp }}/installed-wheel-results/*.json
       - uses: actions/upload-artifact@v7
         with:
           name: gui-distributions
@@ -94,6 +115,13 @@ jobs:
           python -m build --wheel -C--build-option=--plat-name=macosx_14_0_${{ matrix.arch }}
           python scripts/build_nogpio.py --wheel -C--build-option=--plat-name=macosx_14_0_${{ matrix.arch }}
           python -m twine check dist/* dist-nogpio/*
+      - name: Validate the exact native release wheels outside the checkout
+        run: python scripts/check_installed_wheel.py dist/*.whl dist-nogpio/*.whl --native-voice --output "$RUNNER_TEMP/installed-wheel-results"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-macos-${{ matrix.arch }}-wheel-results
+          path: ${{ runner.temp }}/installed-wheel-results/*.json
       - uses: actions/upload-artifact@v7
         with:
           name: gui-macos-${{ matrix.arch }}

@@ -6,7 +6,7 @@
 #  SPDX-FileCopyrightText: 2024-2026 Dave Swindell <pytraininfo.gmail.com>
 #  SPDX-License-Identifier: LGPL-3.0-only
 #
-"""Deck Active/Car tiles acknowledge accepted actions before delegate replacement."""
+"""Deck tiles preserve selection and require deliberate holds before dismissal."""
 
 import pytest
 
@@ -64,7 +64,7 @@ ApplicationWindow {
         property var selectedEngines: []
         property var activeTrains: []
         function dismissEngine(address) { window.dismissals++; selectedEngines=[] }
-        function dismissTrain(address) { window.dismissals++; selectedEngines=[] }
+        function dismissTrain(address) { window.dismissals++; selectedEngines=[]; activeTrains=[] }
     }
     QtObject {
         id: cars
@@ -82,7 +82,7 @@ ApplicationWindow {
         id: sidebar
         objectName: "testedActiveTiles"
         visible: !window.bars
-        x: 420; y: 10; width: 130; height: 700
+        x: 420; y: 10; width: 108; height: 700
         selection: selection
         links: window.train ? cars : null
         onEngineRequested: { window.selections++; selection.selectedEngines=[] }
@@ -153,7 +153,7 @@ def admit(name):
     observe_scene()
     input_target, _point = wait_for_native_target(window, lambda: named(name) if models_current() else None)
     return input_target
-dragging = False
+asynchronous_gesture = False
 input_pointer = None
 queued = []
 def event(action,position,touch):
@@ -166,9 +166,9 @@ def event(action,position,touch):
         if input_pointer is not input_target:
             assert len(handlers) == 1
         queued = []
-        if not dragging:
+        if not asynchronous_gesture:
             QTimer.singleShot(0, lambda selected=queued: selected.append(True))
-    if dragging:
+    if asynchronous_gesture:
         if touch:
             getattr(QTest.touchEvent(window,device),action)(0,position,window).commit()
         elif action == "move":
@@ -185,7 +185,7 @@ def event(action,position,touch):
         pointer_event = QMouseEvent(kind,QPointF(position),QPointF(window.mapToGlobal(position)),
                                    Qt.MouseButton.LeftButton,buttons,Qt.KeyboardModifier.NoModifier)
         QCoreApplication.sendEvent(window,pointer_event)
-    if not dragging:
+    if not asynchronous_gesture:
         assert queued == [], "A single tap must not process unrelated queued work between its edges"
     if action == "press":
         assert input_pointer.property("pressed"), "The selected current tile must receive the physical press"
@@ -195,6 +195,15 @@ def event(action,position,touch):
         input_name = None
         observe_scene()
 observe_scene()
+for sidebar_width in (96,108):
+    value("sidebar.width="+str(sidebar_width)+";window.reset('ENGINE')")
+    observe_scene()
+    row=admit("deckTarget-ENGINE-1")
+    item=admit("deckDismiss-ENGINE-1")
+    assert 44 <= item.width() <= 45 and 44 <= item.height() <= 45
+    corner=item.mapToItem(row,QPointF(0,0))
+    assert corner.x() >= 0 and corner.x()+item.width() <= row.width()
+    assert corner.y() >= 0 and corner.y()+item.height() <= row.height()
 for touch in (False,True):
     for scope in ("ENGINE","TRAIN"):
         for dismiss in (False,True):
@@ -208,21 +217,78 @@ for touch in (False,True):
             event("press",position,touch)
             assert feedback.calls==before
             event("release",position,touch)
-            assert feedback.calls==before+1, (scope,touch,dismiss,"one pulse before the delegate disappears")
+            assert feedback.calls==before+1, (scope,touch,dismiss,"one pulse for each accepted short tap")
             assert feedback.before_actions[-1] == (selected, removed), "Feedback must precede target replacement"
             assert window.property("selections")==selected+(not dismiss)
-            assert window.property("dismissals")==removed+dismiss
+            assert window.property("dismissals")==removed, "A short tap must never dismiss an active tile"
+            if dismiss:
+                item=admit("deckDismiss-"+scope+"-1")
+                assert 44 <= item.width() <= 45 and 44 <= item.height() <= 45
+                assert 14 <= value("font.pixelSize",item) <= 16, "The X must not dominate the narrow tile"
+                before=feedback.calls
+                asynchronous_gesture=True
+                event("press",position,touch)
+                QTest.qWait(300)
+                assert window.property("selections")==selected and window.property("dismissals")==removed
+                progress=item.findChild(QObject,"functionHoldProgressBar")
+                assert progress is not None and progress.isVisible()
+                assert 0 < progress.width() < item.width(), "A pending hold must show its progress"
+                QTest.qWait(550)
+                assert window.property("dismissals")==removed+1, "A completed hold must dismiss exactly once"
+                assert window.property("selections")==selected, "Dismissal must not select the engine or train"
+                assert feedback.calls==before+1
+                assert feedback.before_actions[-1] == (selected,removed)
+                event("release",position,touch)
+                asynchronous_gesture=False
+                assert window.property("dismissals")==removed+1, "Releasing a completed hold must not repeat it"
+    for scope in ("ENGINE","TRAIN"):
+        for cancellation in ("edge","scroll","hidden"):
+            value("window.reset('"+scope+"')")
+            observe_scene()
+            item=admit("deckDismiss-"+scope+"-1")
+            position=item.mapToScene(item.boundingRect().center()).toPoint()
+            if cancellation=="edge":
+                position=item.mapToScene(QPointF(2,item.height()/2)).toPoint()
+            selected,removed=window.property("selections"),window.property("dismissals")
+            asynchronous_gesture=True
+            event("press",position,touch)
+            QTest.qWait(100)
+            end=position
+            if cancellation=="edge":
+                # Cross the button boundary without reaching the drag threshold.
+                end=position-QPoint(4,0)
+                event("move",end,touch)
+            elif cancellation=="scroll":
+                end=position-QPoint(0,65)
+                event("move",end,touch)
+            else:
+                value("window.bars=true")
+            QTest.qWait(800)
+            if cancellation=="hidden":
+                value("window.bars=false")
+            event("release",end,touch)
+            asynchronous_gesture=False
+            assert window.property("dismissals")==removed, (scope,touch,cancellation,"canceled dismissal")
+            assert window.property("selections")==selected, (scope,touch,cancellation,"no fall-through selection")
+            view=window.findChild(QObject,"deckTargetList")
+            view.setProperty("contentY",0)
+            observe_scene()
+            row=admit("deckTarget-"+scope+"-1")
+            position=row.mapToScene(row.boundingRect().center()).toPoint()+QPoint(0,25)
+            event("press",position,touch)
+            event("release",position,touch)
+            assert window.property("selections")==selected+1, "A canceled hold must not block the next tile tap"
     value("window.reset('ENGINE')")
     observe_scene()
     row=admit("deckTarget-ENGINE-1")
     position=row.mapToScene(row.boundingRect().center()).toPoint()+QPoint(0,25)
     before,selected=feedback.calls,window.property("selections")
-    dragging = True
+    asynchronous_gesture = True
     event("press",position,touch)
     end=position-QPoint(0,100)
     event("move",end,touch)
     event("release",end,touch)
-    dragging = False
+    asynchronous_gesture = False
     assert feedback.calls==before and window.property("selections")==selected, (
         "Scrolling must not acknowledge a selection")
     value("window.reset('ENGINE');cars.rows=[{tmccId:12,roadName:'Diner',engineType:'Passenger'}];window.train=true")
@@ -267,8 +333,8 @@ print("ACTIVE_TILES_OK")
 
 
 @pytest.mark.qt_gui
-def test_active_engine_train_and_car_actions_pulse_once_and_exclude_other_train_targets():
-    result = run_native_program(ACTIVE_TILE_CHILD, timeout=20)
+def test_active_tile_selection_and_guarded_dismissal_preserve_feedback_and_scope():
+    result = run_native_program(ACTIVE_TILE_CHILD, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ACTIVE_TILES_OK" in result.stdout
     for diagnostic in ("TypeError:", "ReferenceError:", "Binding loop detected"):

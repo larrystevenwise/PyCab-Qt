@@ -122,6 +122,19 @@ an engine, browse the roster, control sounds and lights, or operate switches and
 routes. Hold **F8** on Mac or **L4/R4** on Deck; the compact footer shows what PyCab
 heard and the result. Speech recognition runs locally.
 
+For a fresh macOS GitHub checkout, activate PyCab's Python environment and run
+from the checkout's top folder:
+
+```sh
+python -m pip install -r requirements-nogpio.txt -r requirements-voice.txt
+python cli/pycab-qt.py -voice
+```
+
+To add voice to an already working source installation, keep its existing base
+dependencies and run `python -m pip install -r requirements-voice.txt` in the
+same environment. Each requirements file needs its own `-r`; the base
+requirements alone do not install voice support.
+
 See [Voice commands](doc/VOICE_COMMANDS.md) for installation, command examples,
 clarification replies, and optional cloud text interpretation. Voice is an extra
 for Python installations; ordinary Raspberry Pi installs do not load its model

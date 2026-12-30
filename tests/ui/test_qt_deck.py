@@ -801,6 +801,17 @@ def factory(argv):
             point = dismiss.mapToScene(dismiss.boundingRect().center()).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
             observe_scene(window)
+            assert deck.left.cab.tmccId == 8, "Tapping dismiss must not select its row"
+            assert any(row["tmccId"] == 7 for row in selection.selectedEngines), (
+                "A quick tap must keep the active target")
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+            try:
+                assert dismiss.property("pressed"), "The hold must reach the native dismiss control"
+                wait_until(lambda: not any(row["tmccId"] == 7 for row in selection.selectedEngines),
+                           "A completed hold must dismiss the active target")
+            finally:
+                QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+            observe_scene(window)
             assert deck.left.cab.tmccId == 8, "Dismissing a target must not select its row"
             assert not any(row["tmccId"] == 7 for row in selection.selectedEngines)
             deck.left.evaluate('operatingCabView.sidebarTrainRequested(41)')

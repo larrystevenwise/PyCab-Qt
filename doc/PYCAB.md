@@ -144,8 +144,12 @@ brake, or momentum. A horn/quilling control returns to neutral on release.
 The labels identify which function it currently operates.
 
 Double-tap a locomotive image to open its information. Active equipment tiles
-offer a quick way to return to another active engine. Selecting or removing an
-active tile is distinct from sending that locomotive a shutdown command.
+offer a quick way to return to another active engine. On Steam Deck, tap the tile
+body to select it. To remove a tile from Active, hold its **×** for about
+three-quarters of a second until the progress bar fills. A brief tap on **×**
+does not remove the tile; sliding off the button or scrolling cancels the hold.
+Selecting or removing an active tile is distinct from sending that locomotive
+a shutdown command.
 
 ## Sounds, lights, and other controls
 

@@ -240,12 +240,20 @@ def build_controls_guide(profile: ControlProfile, context: str = "Engine / Train
             ],
         }
     )
+    hardware_volume = _entry(
+        "Physical Volume + / −",
+        "Engine/train master volume up/down",
+        "Hold to repeat. Inactive in rosters, Help, editors, and Manage PyTrain.",
+        "Focused pane",
+    )
+    sections["engine"]["groups"].append({"title": "Hardware volume keys", "rows": [hardware_volume]})
     sections["global"]["groups"].append(
         {
             "title": "System controls",
             "rows": [
                 _entry("Steam / Quick Access", "Managed by SteamOS"),
-                _entry("Volume / Power", "Hardware controls"),
+                hardware_volume,
+                _entry("Power", "Hardware power control"),
                 _entry(
                     "Trackpad clicks", "No PyCab assignment", "Trackpad touch uses the action assigned in your profile."
                 ),

@@ -433,3 +433,14 @@ the focus/target commit. Voice cancellation ignores only that commit's automatic
 focus event; ordinary operator focus changes still cancel pending work.
 Unsaved navigation changes still reject selection. Public `ACC` selection uses
 the existing accessory catalog identities and does not construct new state.
+
+
+### Live roster activity navigation
+
+`CabSelectionMonitor.request_roster_activity(scope, activity)` is a separate,
+optional navigation port for `active` and `moving` filters. It reuses the queued
+roster completion/cancellation lifecycle and refuses unsaved navigation. The
+StartupSelectionObserver dispatches to `showApplicationRosterActivity` on Qt.
+EngineCatalog filters captured startup flags and reported operating speed;
+normal state notifications update membership. Empty labels and header clearing
+make the filter visible and reversible without changing either Deck target.

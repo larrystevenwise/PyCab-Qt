@@ -1,0 +1,60 @@
+name: Installed release wheels
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installed:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Qt dependencies using signed Ubuntu sources only
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          qt_ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$qt_ubuntu_sources"
+          qt_apt_lists=$(mktemp -d /tmp/pycab-qt-apt.XXXXXX)
+          trap 'sudo rm -rf -- "$qt_apt_lists"' EXIT
+          sudo chown root:root "$qt_apt_lists"
+          sudo chmod 755 "$qt_apt_lists"
+          qt_apt_options=(-o "Dir::Etc::sourcelist=$qt_ubuntu_sources" -o "Dir::Etc::sourceparts=-"
+                          -o "Dir::State::lists=$qt_apt_lists")
+          sudo apt-get "${qt_apt_options[@]}" update
+          sudo apt-get "${qt_apt_options[@]}" install -y libegl1 libopengl0 libxkbcommon0 libva-drm2 libva-x11-2 libpulse0 build-essential swig liblgpio-dev
+      - run: python -m pip install build setuptools-scm cmake
+      - name: Build native Mac voice assets
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: bash scripts/build_mac_voice_assets.sh
+      - name: Build the release wheel variants
+        run: |
+          python -m build --wheel
+          python scripts/build_nogpio.py --wheel
+      - name: Validate base and voice installations outside the checkout
+        env:
+          NATIVE_VOICE: ${{ runner.os == 'macOS' && '--native-voice' || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/check_installed_wheel.py dist/*.whl dist-nogpio/*.whl $NATIVE_VOICE --output "$RUNNER_TEMP/installed-wheel-results" 2>&1 | tee "$RUNNER_TEMP/installed-wheel-check.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-wheels-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/installed-wheel-results/*.json
+            ${{ runner.temp }}/installed-wheel-check.log

@@ -62,6 +62,7 @@ class CabSelectionMonitor:
         self._requests: set[Future[CabSelection]] = set()
         self._roster_requests: set[Future[None]] = set()
         self._roster_search: Callable[[CommandScope, str], None] | None = None
+        self._roster_activity: Callable[[CommandScope, str], None] | None = None
 
     @property
     def current(self) -> CabSelection:
@@ -104,6 +105,7 @@ class CabSelectionMonitor:
         dispatch: Callable[[Callable[[], None]], None],
         *,
         roster_search: Callable[[CommandScope, str], None] | None = None,
+        roster_activity: Callable[[CommandScope, str], None] | None = None,
     ) -> None:
         """Attach the GUI owner and its thread-safe dispatcher after construction."""
         with self._condition:
@@ -113,6 +115,7 @@ class CabSelectionMonitor:
                 raise RuntimeError("The cab already has a selection controller")
             self._controller = (select, dispatch)
             self._roster_search = roster_search
+            self._roster_activity = roster_activity
 
     def request_selection(self, scope: CommandScope | str, tmcc_id: int) -> Future[CabSelection]:
         """Queue an operating component selection from any thread and return its completion.
@@ -179,6 +182,19 @@ class CabSelectionMonitor:
         filter, not that a component was chosen. User selection is reported by
         the existing subscription. Never wait on this future from the GUI thread.
         """
+        if not isinstance(query, str) or not query.strip() or len(query) > 2000:
+            raise ValueError("Roster search requires 1-2000 characters")
+        if any(ord(character) < 32 for character in query):
+            raise ValueError("Roster search must be a single line of plain text")
+        return self._queue_roster_request(scope, query.strip(), activity=False)
+
+    def request_roster_activity(self, scope: CommandScope | str, activity: str) -> Future[None]:
+        """Open a live active/moving roster without selecting an operating target."""
+        if not isinstance(activity, str) or activity not in {"active", "moving"}:
+            raise ValueError("Roster activity must be active or moving")
+        return self._queue_roster_request(scope, activity, activity=True)
+
+    def _queue_roster_request(self, scope: CommandScope | str, value: str, *, activity: bool) -> Future[None]:
         if isinstance(scope, str):
             try:
                 scope = CommandScope[scope.strip().upper()]
@@ -186,15 +202,12 @@ class CabSelectionMonitor:
                 raise ValueError(f"Invalid command scope: {scope!r}") from None
         if scope not in (CommandScope.ENGINE, CommandScope.TRAIN):
             raise ValueError("Roster search requests require ENGINE or TRAIN scope")
-        if not isinstance(query, str) or not query.strip() or len(query) > 2000:
-            raise ValueError("Roster search requires 1-2000 characters")
-        if any(ord(character) < 32 for character in query):
-            raise ValueError("Roster search must be a single line of plain text")
         future: Future[None] = Future()
         with self._condition:
             if self._closed:
                 raise RuntimeError("The cab has closed")
-            controller, search = self._controller, self._roster_search
+            controller = self._controller
+            search = self._roster_activity if activity else self._roster_search
             if controller is None or search is None:
                 raise RuntimeError("The cab is not ready for roster search requests")
             self._roster_requests.add(future)
@@ -208,7 +221,7 @@ class CabSelectionMonitor:
                     if not future.set_running_or_notify_cancel():
                         return
                 try:
-                    search(scope, query.strip())
+                    search(scope, value)
                     future.set_result(None)
                 except BaseException as exc:
                     future.set_exception(exc)
@@ -278,6 +291,7 @@ class CabSelectionMonitor:
             self._requests.clear()
             self._roster_requests.clear()
             self._roster_search = None
+            self._roster_activity = None
             self._selection = CabSelection(revision=self._selection.revision)
             self._subscribers.clear()
             self._condition.notify_all()

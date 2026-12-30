@@ -36,7 +36,7 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = [
-    "pytrain-mcp[openai,local-voice]==0.9.13",
+    "pytrain-mcp[openai,local-voice]==0.9.15",
     "sounddevice>=0.5,<1; sys_platform == 'darwin'",
 ]
 

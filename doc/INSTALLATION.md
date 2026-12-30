@@ -280,6 +280,8 @@ python -m pip install -r requirements.txt
 
 For a no-GPIO installation, use `requirements-nogpio.txt` instead. The selected
 requirements install the matching PyTrain core and the graphical dependencies.
+For macOS voice support, also include `-r requirements-voice.txt`; see
+[Optional voice on Mac and Steam Deck](#optional-voice-on-mac-and-steam-deck).
 You do not need an editable PyCab installation.
 
 Launch the source scripts from the checkout's top folder:
@@ -384,6 +386,13 @@ continuing; do not discard them just to make an update run. Relaunch to use the
 updated code. In-app maintenance also provides installation-specific updates;
 see [Manage PyTrain](PYCAB.md#manage-pytrain-and-exit).
 
+When updating a macOS source installation with voice, include the voice
+requirements again. For the no-GPIO base, use this dependency update command:
+
+```sh
+python -m pip install -r requirements-nogpio.txt -r requirements-voice.txt
+```
+
 ## Other computers
 
 The package supports Python 3.11–3.14. On macOS or a PC without GPIO, use a
@@ -408,16 +417,33 @@ python -m pip install --upgrade "pycab-qt-nogpio[voice]"
 pycab-qt -voice
 ```
 
-For a Mac source checkout, run from the repository root in its environment:
+For a fresh Mac source checkout, activate its Python environment and run from
+the repository root:
 
 ```sh
 python -m pip install -r requirements-nogpio.txt -r requirements-voice.txt
 python cli/pycab-qt.py -voice
 ```
 
-`requirements.txt` is the alternative standard PyTrain base; choose one base
-file. Voice remains optional for Python installs. Mac voice wheels include the
-native speech runtime; first startup downloads the model only if missing.
+To add voice to an already working source installation, use its existing
+environment and install only the voice add-on:
+
+```sh
+python -m pip install -r requirements-voice.txt
+python cli/pycab-qt.py -voice
+```
+
+Each requirements file needs its own `-r`. `requirements-nogpio.txt` installs
+the Mac base dependencies; `requirements-voice.txt` adds the optional voice
+runtime, microphone capture library, and CMake build tool. The base requirements
+alone do not enable voice. If your existing environment uses `requirements.txt`
+as its standard PyTrain base, keep that base and add the same voice requirements;
+install only one base variant in an environment.
+
+Mac source builds also need Apple's Command Line Tools and Git. Missing native
+speech resources are built on first launch. Mac voice wheels include those
+resources; first startup downloads the model only if missing. See
+[Mac voice startup](pycab-qt/MAC_VOICE_STARTUP.md) for source build details.
 
 Deck users receive the runtime through the normal Flatpak update. The default
 Deck launcher enables voice only with `-voice` in Steam Launch Options.

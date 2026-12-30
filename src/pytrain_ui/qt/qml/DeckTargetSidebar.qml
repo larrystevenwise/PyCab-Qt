@@ -87,17 +87,31 @@ Rectangle {
                             minimumPixelSize: 10
                             fontSizeMode: Text.HorizontalFit
                         }
-                        CabButton {
+                        FunctionButton {
                             id: dismiss
                             objectName: "deckDismiss-" + card.modelData.scope + "-" + card.modelData.tmccId
                             visible: !card.modelData.linkedCar
+                            Layout.minimumWidth: 44
                             Layout.preferredWidth: 44
+                            Layout.maximumWidth: 44
+                            Layout.minimumHeight: 44
                             Layout.preferredHeight: 44
+                            Layout.maximumHeight: 44
                             padding: 0
-                            activateOnRelease: true
+                            font.pixelSize: 16
+                            font.bold: false
+                            textColor: "#c1d8eb"
+                            normalColor: card.color
+                            faceAccent: visualPressed ? "#36566f" : card.color
+                            deferForHold: true
+                            holdThreshold: 750
+                            holdWithinBounds: true
+                            boundedPointer: true
+                            holdHint: "Hold to remove from Active"
                             text: "×"
-                            Accessible.name: "Dismiss " + card.modelData.scope + " " + card.modelData.tmccId
-                            onClicked: {
+                            Accessible.name: "Hold to dismiss " + card.modelData.scope + " " + card.modelData.tmccId
+                            onPointerInsideChanged: if (!pointerInside && pressed) cancelInteraction()
+                            onHeld: {
                                 if (card.train)
                                     root.selection.dismissTrain(card.modelData.tmccId)
                                 else
@@ -130,13 +144,20 @@ Rectangle {
                 }
                 TapHandler {
                     id: cardTap
+                    property bool startedOnDismiss: false
                     // Pulse before navigation can replace this delegate and its handlers.
                     property TapHaptics feedback: TapHaptics { target: null }
                     gesturePolicy: TapHandler.DragThreshold
+
+                    function isDismissPoint(position) {
+                        const point = dismiss.mapFromItem(card, position.x, position.y)
+                        return dismiss.visible && point.x >= 0 && point.y >= 0
+                            && point.x <= dismiss.width && point.y <= dismiss.height
+                    }
+
+                    onPressedChanged: if (pressed) startedOnDismiss = isDismissPoint(point.position)
                     onTapped: eventPoint => {
-                        const point = dismiss.mapFromItem(card, eventPoint.position.x, eventPoint.position.y)
-                        if (dismiss.visible && point.x >= 0 && point.y >= 0
-                            && point.x <= dismiss.width && point.y <= dismiss.height)
+                        if (startedOnDismiss || isDismissPoint(eventPoint.position))
                             return
                         cardTap.feedback.pulse(eventPoint.position)
                         if (card.modelData.linkedCar)

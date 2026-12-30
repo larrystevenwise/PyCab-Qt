@@ -446,7 +446,15 @@ Rectangle {
         engineCatalog.directTmccId = 0
         engineCatalog.engineTypeFilter = "ALL"
         engineCatalog.trainTypeFilter = "ALL"
+        engineCatalog.activityFilter = ""
         engineCatalog.searchText = query
+        return true
+    }
+
+    function showApplicationRosterActivity(scope, activity) {
+        if ((activity !== "active" && activity !== "moving") || !searchApplicationRoster(scope, ""))
+            return false
+        engineCatalog.activityFilter = activity
         return true
     }
 

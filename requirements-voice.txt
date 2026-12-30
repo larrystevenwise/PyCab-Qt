@@ -1,7 +1,7 @@
 # Optional voice dependencies for a source checkout.
 # Install after either requirements.txt or requirements-nogpio.txt, not both.
 # Keep runtime dependencies in sync with the voice extra in pyproject.toml.
-pytrain-mcp[openai,local-voice]==0.9.13
+pytrain-mcp[openai,local-voice]==0.9.15
 sounddevice>=0.5,<1; sys_platform == "darwin"
 # Source startup builds missing native Mac assets; installed Mac wheels bundle them.
 cmake>=3.25,<5; sys_platform == "darwin"

@@ -2,6 +2,8 @@
 
 from unittest.mock import Mock
 
+# pytest is declared in tests/requirements.txt.
+# noinspection PyPackageRequirements
 import pytest
 
 from pytrain_ui.launch_config import LaunchConfig
@@ -124,7 +126,7 @@ def test_voice_choice_is_on_first_setup_screen_and_clears_for_controls():
 
 
 @pytest.mark.parametrize("source", [True, False])
-def test_complete_bootstrap_preserves_source_entry_and_uses_module_for_package(tmp_path, monkeypatch, source):
+def test_complete_bootstrap_uses_native_host_for_source_and_package_modules(tmp_path, monkeypatch, source):
     import json
     import sys
     from pathlib import Path
@@ -139,8 +141,14 @@ def test_complete_bootstrap_preserves_source_entry_and_uses_module_for_package(t
     monkeypatch.setattr(voice_bootstrap, "asset_root", lambda: assets)
     host = assets / "PyCabVoice.app/Contents/MacOS/PyCabVoice"
     monkeypatch.setattr(voice_bootstrap, "verify_assets", lambda _: host)
-    if not source:
-        monkeypatch.setattr(voice_bootstrap, "__file__", str(tmp_path / "site/pytrain_ui/qt/voice_bootstrap.py"))
+    if source:
+        checkout = tmp_path / "checkout"
+        launcher = checkout / "cli/pycab-qt.py"
+        launcher.parent.mkdir(parents=True)
+        launcher.touch()
+        monkeypatch.setitem(vars(voice_bootstrap), "__file__", str(checkout / "src/pytrain_ui/qt/voice_bootstrap.py"))
+    else:
+        monkeypatch.setitem(vars(voice_bootstrap), "__file__", str(tmp_path / "site/pytrain_ui/qt/voice_bootstrap.py"))
     package = ModuleType("pytrain_mcp")
     package.__path__ = []
     monkeypatch.setitem(sys.modules, "pytrain_mcp", package)
@@ -172,12 +180,11 @@ def test_complete_bootstrap_preserves_source_entry_and_uses_module_for_package(t
     # noinspection SpellCheckingInspection
     monkeypatch.setattr(voice_bootstrap.os, "execv", execute)
     assert voice_bootstrap.launch_voice(["-voice", "-client"]) == 0
+    assert execute.call_args.args[0] == str(host)
     argv = execute.call_args.args[1]
+    assert argv[:3] == [str(host), "libpython", sys.executable]
     assert "-voice" not in argv and "-voice-config" in argv and "-client" in argv
-    if source:
-        assert argv[3].endswith("cli/pycab-qt.py")
-    else:
-        assert argv[3:5] == ["-m", "pytrain_ui.qt.pycab"]
+    assert argv[3:5] == ["-m", "cli.pycab-qt" if source else "pytrain_ui.qt.pycab"]
     ensure.assert_called_once_with("small", tmp_path / ".cache/pytrain-voice/ggml-small.en")
 
 
@@ -251,6 +258,11 @@ def test_source_builder_uses_selected_environment_and_reports_missing_tools(monk
     monkeypatch.setattr(voice_bootstrap.sys, "platform", "darwin")
     monkeypatch.setattr(voice_bootstrap.sys, "executable", str(tmp_path / "venv/bin/python"))
     monkeypatch.setattr(voice_bootstrap, "asset_root", lambda: tmp_path / "missing-assets")
+    checkout = tmp_path / "checkout"
+    builder = checkout / "scripts/build_mac_voice_assets.sh"
+    builder.parent.mkdir(parents=True)
+    builder.touch()
+    monkeypatch.setitem(vars(voice_bootstrap), "__file__", str(checkout / "src/pytrain_ui/qt/voice_bootstrap.py"))
     package = ModuleType("pytrain_mcp")
     package.__path__ = []
     monkeypatch.setitem(sys.modules, "pytrain_mcp", package)

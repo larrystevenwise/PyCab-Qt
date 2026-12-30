@@ -1,6 +1,7 @@
 # Steam Deck native volume keys
 
-In Deck mode, the physical + and − keys adjust the focused engine/train's volume.
+In Deck mode, the physical + and − keys adjust the focused engine/train's master volume.
+The Controls & Bindings guide lists these keys under Engines / Trains and Focus / Help.
 Holding a key repeats at most five times per second. Rosters, modal editors,
 Help, Manage PyTrain, and non-engine/train scopes suppress these commands.
 

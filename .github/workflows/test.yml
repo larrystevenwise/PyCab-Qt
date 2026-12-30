@@ -41,3 +41,5 @@ jobs:
       qt_version: ${{ github.event_name == 'workflow_dispatch' && inputs.qt_version || '' }}
       qml_interpreter: ${{ github.event_name == 'workflow_dispatch' && inputs.qml_interpreter }}
       qml_gc_nonincremental: ${{ github.event_name == 'workflow_dispatch' && inputs.qml_gc_nonincremental }}
+  installed-wheels:
+    uses: ./.github/workflows/installed-wheels.yml

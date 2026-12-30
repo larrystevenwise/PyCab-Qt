@@ -21,6 +21,9 @@ ScaledCabWindow {
     function searchApplicationRoster(scope, query) {
         return (deckController.focusedPane === "left" ? leftWorkspace : rightWorkspace).searchApplicationRoster(scope, query)
     }
+    function showApplicationRosterActivity(scope, activity) {
+        return (deckController.focusedPane === "left" ? leftWorkspace : rightWorkspace).showApplicationRosterActivity(scope, activity)
+    }
     function selectApplicationTarget(scope, tmccId) {
         const focused = deckController.focusedPane
         const panes = focused === "left" ? [leftWorkspace, rightWorkspace] : [rightWorkspace, leftWorkspace]

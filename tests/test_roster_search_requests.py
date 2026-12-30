@@ -119,3 +119,52 @@ def test_roster_host_refusal_is_reported_without_a_selection_change():
     with pytest.raises(RuntimeError, match="editor busy"):
         future.result(timeout=0)
     assert monitor.current == before
+
+
+@pytest.mark.parametrize("scope", ["ENGINE", "TRAIN"])
+@pytest.mark.parametrize("activity", ["active", "moving"])
+def test_activity_roster_request_is_queued_without_changing_selection(scope, activity):
+    monitor = CabSelectionMonitor()
+    monitor.report_selection("ENGINE", 1)
+    before = monitor.current
+    actions = Queue()
+    activity_search = Mock()
+    ordinary_search = Mock()
+    monitor.bind_controller(Mock(), actions.put, roster_search=ordinary_search, roster_activity=activity_search)
+    future = monitor.request_roster_activity(scope, activity)
+    assert not future.done()
+    actions.get_nowait()()
+    assert future.result(timeout=0) is None
+    activity_search.assert_called_once_with(CommandScope[scope], activity)
+    ordinary_search.assert_not_called()
+    assert monitor.current == before
+
+
+@pytest.mark.parametrize("scope,activity", [("SWITCH", "active"), ("ENGINE", "started"), ("ENGINE", None)])
+def test_invalid_activity_filter_is_rejected_before_gui_dispatch(scope, activity):
+    monitor = CabSelectionMonitor()
+    dispatch = Mock()
+    monitor.bind_controller(Mock(), dispatch, roster_activity=Mock())
+    with pytest.raises(ValueError):
+        # Invalid types are deliberate public-boundary validation inputs.
+        # noinspection PyTypeChecker
+        monitor.request_roster_activity(scope, activity)
+    dispatch.assert_not_called()
+
+
+def test_queued_activity_request_cancels_on_close_and_reports_host_refusal():
+    monitor = CabSelectionMonitor()
+    actions = Queue()
+    activity_search = Mock(side_effect=RuntimeError("editor busy"))
+    monitor.bind_controller(Mock(), actions.put, roster_activity=activity_search)
+    future = monitor.request_roster_activity("ENGINE", "moving")
+    actions.get_nowait()()
+    with pytest.raises(RuntimeError, match="editor busy"):
+        future.result(timeout=0)
+    pending = monitor.request_roster_activity("ENGINE", "active")
+    # Exercise the GUI-owned teardown boundary without constructing Qt.
+    # noinspection PyProtectedMember
+    monitor._finish_session()
+    actions.get_nowait()()
+    assert pending.cancelled()
+    assert activity_search.call_count == 1

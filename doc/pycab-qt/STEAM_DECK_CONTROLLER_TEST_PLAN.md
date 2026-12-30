@@ -211,7 +211,8 @@ Pi/normal Mac interaction are unchanged. Finger dragging remains unchanged.
 | N06 | Steam | No PyCab assignment; Steam/system behavior depends on launch mode. |
 | N07 | Quick Access (…) | No PyCab assignment; reserved for Steam's Quick Settings. |
 | N08 | Trackpad clicks | No dedicated PyCab button assignment. Pad contact still invokes the analog pad behavior. |
-| N09 | Hardware volume buttons / Power | System controls, not PyCab bindings. The rear-paddle volume assignments affect the locomotive. |
+| N09 | Hardware volume + / − | Adjust the master volume of the engine/train in the focused operating pane; hold to repeat. Rosters, Help, editors, Manage PyTrain, and non-engine/train scopes suppress these commands. |
+| N10 | Power | Retains its normal hardware power behavior. |
 
 Chord handling suppresses the individual action of the button that completes
 the chord. It does not undo an action already emitted by the first button.

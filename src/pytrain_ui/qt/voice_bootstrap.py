@@ -113,7 +113,8 @@ def launch_voice(args):
     ensure_model(GGML_SMALL_EN, config.model_dir)
     clean = [arg for arg in args if arg not in {"-voice", "--voice"}]
     source_cli = Path(__file__).resolve().parents[3] / "cli/pycab-qt.py"
-    entry = [str(source_cli)] if source_cli.is_file() else ["-m", "pytrain_ui.qt.pycab"]
+    # Script startup would re-execute Python and discard the native permission host.
+    entry = ["-m", "cli.pycab-qt"] if source_cli.is_file() else ["-m", "pytrain_ui.qt.pycab"]
     command = [
         str(host),
         str(python_library()),

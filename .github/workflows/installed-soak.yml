@@ -1,0 +1,255 @@
+name: Installed-wheel voice soak
+run-name: Installed-wheel voice soak · ${{ inputs.campaign }} · ${{ inputs.iterations }} iterations
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        type: string
+        description: Exact application/test source to pin once
+        default: master
+      iterations:
+        type: number
+        default: 100
+      seed_start:
+        type: number
+        default: 12801
+      campaign:
+        type: string
+        default: installed-voice
+permissions:
+  contents: read
+concurrency:
+  group: installed-wheel-voice-soak-${{ inputs.campaign }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      source_sha: ${{ steps.pin.outputs.source_sha }}
+      harness_sha: ${{ steps.pin.outputs.harness_sha }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      python_version: ${{ steps.python.outputs.python-version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: soak-harness
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: '3.13'
+      - name: Pin immutable source and harness
+        id: pin
+        run: |
+          echo "source_sha=$(git -C source rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "harness_sha=$(git -C soak-harness rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Plan exactly the requested independent iterations
+        id: plan
+        env:
+          ITERATIONS: ${{ inputs.iterations }}
+          SEED_START: ${{ inputs.seed_start }}
+        run: |
+          matrix=$(python soak-harness/tests/soak/runner.py plan --iterations "$ITERATIONS" --seed-start "$SEED_START")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Install Qt dependencies using signed Ubuntu sources only
+        shell: bash
+        run: |
+          set -euo pipefail
+          qt_ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$qt_ubuntu_sources"
+          qt_apt_lists=$(mktemp -d /tmp/pycab-qt-apt.XXXXXX)
+          trap 'sudo rm -rf -- "$qt_apt_lists"' EXIT
+          sudo chown root:root "$qt_apt_lists"
+          sudo chmod 755 "$qt_apt_lists"
+          qt_apt_options=(-o "Dir::Etc::sourcelist=$qt_ubuntu_sources" -o "Dir::Etc::sourceparts=-"
+                          -o "Dir::State::lists=$qt_apt_lists")
+          sudo apt-get "${qt_apt_options[@]}" update
+          sudo apt-get "${qt_apt_options[@]}" install -y libegl1 libopengl0 libxkbcommon0 libva-drm2 libva-x11-2 libpulse0 build-essential swig liblgpio-dev
+      - run: python -m pip install build setuptools-scm
+      - name: Build both wheels once and freeze separate voice environments
+        env:
+          SOURCE_SHA: ${{ steps.pin.outputs.source_sha }}
+          HARNESS_SHA: ${{ steps.pin.outputs.harness_sha }}
+        run: python soak-harness/tests/soak/installed.py prepare --repository source --output "$RUNNER_TEMP/shared-inputs" --source-sha "$SOURCE_SHA" --harness-sha "$HARNESS_SHA"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installed-soak-inputs
+          path: ${{ runner.temp }}/shared-inputs/
+          retention-days: 7
+          if-no-files-found: error
+  qualify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [gpio, nogpio]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.harness_sha }}
+          path: soak-harness
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ needs.prepare.outputs.python_version }}
+      - name: Install Qt dependencies using signed Ubuntu sources only
+        shell: bash
+        run: |
+          set -euo pipefail
+          qt_ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$qt_ubuntu_sources"
+          qt_apt_lists=$(mktemp -d /tmp/pycab-qt-apt.XXXXXX)
+          trap 'sudo rm -rf -- "$qt_apt_lists"' EXIT
+          sudo chown root:root "$qt_apt_lists"
+          sudo chmod 755 "$qt_apt_lists"
+          qt_apt_options=(-o "Dir::Etc::sourcelist=$qt_ubuntu_sources" -o "Dir::Etc::sourceparts=-"
+                          -o "Dir::State::lists=$qt_apt_lists")
+          sudo apt-get "${qt_apt_options[@]}" update
+          sudo apt-get "${qt_apt_options[@]}" install -y libegl1 libopengl0 libxkbcommon0 libva-drm2 libva-x11-2 libpulse0 build-essential swig liblgpio-dev
+      - uses: actions/download-artifact@v8
+        with:
+          name: installed-soak-inputs
+          path: shared-inputs
+      - name: Install and attest the source-bound voice wheel
+        id: setup
+        run: python soak-harness/tests/soak/installed.py setup --repository source --harness soak-harness --inputs shared-inputs --work "$RUNNER_TEMP/work-${{ matrix.variant }}" --output "$RUNNER_TEMP/qualification" --variant "${{ matrix.variant }}"
+      - name: Full installed ordinary qualification
+        if: always() && steps.setup.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-${{ matrix.variant }}" --output "$RUNNER_TEMP/qualification" --variant "${{ matrix.variant }}" --phase units --iteration 0 --seed 12800
+      - name: Full installed native qualification with voice extras
+        if: always() && steps.setup.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-${{ matrix.variant }}" --output "$RUNNER_TEMP/qualification" --variant "${{ matrix.variant }}" --phase functional --iteration 0 --seed 12800
+      - name: Record exact source-bound case cohorts
+        if: always()
+        run: python soak-harness/tests/soak/installed.py finalize --inputs shared-inputs --output "$RUNNER_TEMP/qualification" --variant "${{ matrix.variant }}" --iteration 0 --seed 12800
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-qualification-${{ matrix.variant }}
+          path: ${{ runner.temp }}/qualification/
+          retention-days: 7
+          if-no-files-found: error
+  iteration:
+    needs: [prepare, qualify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.harness_sha }}
+          path: soak-harness
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ needs.prepare.outputs.python_version }}
+      - name: Install Qt dependencies using signed Ubuntu sources only
+        shell: bash
+        run: |
+          set -euo pipefail
+          qt_ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$qt_ubuntu_sources"
+          qt_apt_lists=$(mktemp -d /tmp/pycab-qt-apt.XXXXXX)
+          trap 'sudo rm -rf -- "$qt_apt_lists"' EXIT
+          sudo chown root:root "$qt_apt_lists"
+          sudo chmod 755 "$qt_apt_lists"
+          qt_apt_options=(-o "Dir::Etc::sourcelist=$qt_ubuntu_sources" -o "Dir::Etc::sourceparts=-"
+                          -o "Dir::State::lists=$qt_apt_lists")
+          sudo apt-get "${qt_apt_options[@]}" update
+          sudo apt-get "${qt_apt_options[@]}" install -y libegl1 libopengl0 libxkbcommon0 libva-drm2 libva-x11-2 libpulse0 build-essential swig liblgpio-dev
+      - uses: actions/download-artifact@v8
+        with:
+          name: installed-soak-inputs
+          path: shared-inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installed-qualification-*
+          path: qualifications
+      - name: Install and attest gpio voice wheel
+        id: setup_gpio
+        if: always()
+        run: python soak-harness/tests/soak/installed.py setup --repository source --harness soak-harness --inputs shared-inputs --work "$RUNNER_TEMP/work-gpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant gpio
+      - name: Install and attest nogpio voice wheel
+        id: setup_nogpio
+        if: always()
+        run: python soak-harness/tests/soak/installed.py setup --repository source --harness soak-harness --inputs shared-inputs --work "$RUNNER_TEMP/work-nogpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant nogpio
+      - name: Installed gpio units with voice extras
+        if: always() && steps.setup_gpio.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-gpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant gpio --phase units --iteration "${{ matrix.iteration }}" --seed "${{ matrix.seed }}"
+      - name: Installed gpio functional with voice extras
+        if: always() && steps.setup_gpio.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-gpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant gpio --phase functional --iteration "${{ matrix.iteration }}" --seed "${{ matrix.seed }}"
+      - name: Installed nogpio units with voice extras
+        if: always() && steps.setup_nogpio.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-nogpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant nogpio --phase units --iteration "${{ matrix.iteration }}" --seed "${{ matrix.seed }}"
+      - name: Installed nogpio functional with voice extras
+        if: always() && steps.setup_nogpio.outcome == 'success'
+        run: python soak-harness/tests/soak/installed.py phase --work "$RUNNER_TEMP/work-nogpio" --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --variant nogpio --phase functional --iteration "${{ matrix.iteration }}" --seed "${{ matrix.seed }}"
+      - name: Reconcile every raw phase against full qualification
+        if: always()
+        run: python soak-harness/tests/soak/installed.py finalize --inputs shared-inputs --qualification qualifications --output "$RUNNER_TEMP/results/iteration-${{ matrix.iteration }}" --iteration "${{ matrix.iteration }}" --seed "${{ matrix.seed }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-soak-iteration-${{ matrix.iteration }}
+          path: ${{ runner.temp }}/results/
+          retention-days: 7
+          if-no-files-found: error
+  summarize:
+    if: always() && needs.prepare.result == 'success' && needs.qualify.result == 'success'
+    needs: [prepare, qualify, iteration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.harness_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installed-soak-inputs
+          path: shared-inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installed-qualification-*
+          path: qualifications
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installed-soak-iteration-*
+          path: reports
+      - name: Account for all original iterations, failures, skips, and missing reports
+        env:
+          EXPECTED: ${{ inputs.iterations }}
+        run: python tests/soak/installed.py aggregate --inputs shared-inputs --qualification qualifications --reports reports --output installed-soak-summary --expected "$EXPECTED"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-soak-summary
+          path: installed-soak-summary/
+          retention-days: 7
+          if-no-files-found: error

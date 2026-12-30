@@ -18,6 +18,9 @@ ScaledCabWindow {
     function searchApplicationRoster(scope, query) {
         return workspaceItem.searchApplicationRoster(scope, query)
     }
+    function showApplicationRosterActivity(scope, activity) {
+        return workspaceItem.showApplicationRosterActivity(scope, activity)
+    }
     function selectApplicationTarget(scope, tmccId) {
         return workspaceItem.selectApplicationTarget(scope, tmccId)
     }

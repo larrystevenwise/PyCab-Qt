@@ -5,27 +5,35 @@ For everyday operation and command examples, see [Voice commands](../VOICE_COMMA
 Both supported entry points use the same startup path:
 
 ```bash
-cli/pycab-qt.py -voice
+python cli/pycab-qt.py -voice
 pycab-qt -voice
 ```
 
-For a source checkout, add the optional voice requirements after your existing
-base requirements:
+For a GitHub source checkout, activate its Python environment and run commands
+from the checkout's top folder. To add voice to an already working source
+installation, keep its existing base dependencies and install the voice add-on:
 
 ```bash
 python -m pip install -r requirements-voice.txt
-cli/pycab-qt.py -voice
+python cli/pycab-qt.py -voice
 ```
 
 For a fresh Mac checkout, install the base and voice requirements together:
 
 ```bash
 python -m pip install -r requirements-nogpio.txt -r requirements-voice.txt
-cli/pycab-qt.py -voice
+python cli/pycab-qt.py -voice
 ```
 
-Choose one base requirements variant; the voice add-on does not install a second
-PyTrain distribution. It includes CMake for the first native source build on Mac.
+Each requirements file needs its own `-r`. `requirements-nogpio.txt` installs the
+Mac base dependencies, and `requirements-voice.txt` adds the voice runtime,
+microphone capture library, and CMake. Installing the base requirements alone
+does not install voice support. When updating, rerun your chosen base requirements
+together with `-r requirements-voice.txt`.
+
+If your existing environment uses `requirements.txt` as its standard PyTrain
+base, keep that base and add `-r requirements-voice.txt`. Choose one base variant
+per environment; the voice add-on does not install a second PyTrain distribution.
 These commands do not create an editable package installation.
 
 For a published package, install the optional extra in the same Python environment:
@@ -44,11 +52,12 @@ local commands. Local speech does not upload audio. Create the `.env` before fir
 voice setup; existing custom configurations can set `cloud_env_file` explicitly.
 
 Source checkouts build missing native resources automatically before GUI startup.
-This first source build needs Apple's Command Line Tools, git and CMake (`python -m pip install cmake`).
-It downloads the pinned whisper.cpp source; it does not download model weights into
-the repository. Maintainers can prebuild with `bash scripts/build_mac_voice_assets.sh`.
+This first source build needs Apple's Command Line Tools and Git.
+The voice requirements install CMake.
+The source build downloads the pinned whisper.cpp source; it does not download
+model weights into the repository. Maintainers can prebuild with `bash scripts/build_mac_voice_assets.sh`.
 Normal Mac package installations use their platform wheel and need no compiler.
-Mac voice wheels support macOS14+ on Apple Silicon and Intel. Other platforms retain
+Mac voice wheels support macOS 14+ on Apple Silicon and Intel. Other platforms retain
 the existing explicit `-voice-config` flow.
 
 The app re-executes the current Python environment inside a native Mac application
