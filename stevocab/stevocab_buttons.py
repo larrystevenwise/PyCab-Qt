@@ -434,7 +434,7 @@ def stevocab_thread(logger):
     FRONT_COUPLER_THRESHOLD = 20000
 
     def process_coupler(t2_lr, state):
-        from pytrain import CommandReq, TMCC2EngineCommandEnum
+        command = TMCC1EngineCommandEnum if tmcc1_selected() else TMCC2EngineCommandEnum
 
         #
         # Zones:
@@ -460,11 +460,11 @@ def stevocab_thread(logger):
         if zone is not state.last_coupler_zone:
             if zone == -1:
                 logger.info("REAR_COUPLER TMCC_ID=%s", state.tmcc_id)
-                CommandReq(TMCC2EngineCommandEnum.REAR_COUPLER, state.tmcc_id).send()
+                CommandReq(command.REAR_COUPLER, state.tmcc_id).send()
 
             elif zone == 1:
                 logger.info("FRONT_COUPLER TMCC_ID=%s", state.tmcc_id)
-                CommandReq(TMCC2EngineCommandEnum.FRONT_COUPLER, state.tmcc_id).send()
+                CommandReq(command.FRONT_COUPLER, state.tmcc_id).send()
 
         state.last_coupler_zone = zone
 
@@ -680,10 +680,12 @@ def stevocab_thread(logger):
                     state.speed_pending = False
                 if tmcc1_selected():
                     process_boost_brake(t1_ud, state)
+                    process_coupler(t2_lr, state)
                 else:
                     state.boost_active = False
                     state.brake_active = False
-                if (t2_ud != STICK_CENTER or t2_lr != STICK_CENTER
+                if (t2_ud != STICK_CENTER
+                        or (t2_lr != STICK_CENTER and not tmcc1_selected())
                         or (t1_ud != STICK_CENTER and not tmcc1_selected())):
                     allow_engine_control()  # Rate-limited HUD warning.
             else:
