@@ -342,6 +342,8 @@ class StevoStatus(QWidget):
                     name = "StevoStatus"
                 elif "stevohelp" in command:
                     name = "StevoHelp"
+                elif "stevohud" in command:
+                    name = "StevoHud"
                 else:
                     continue
 
