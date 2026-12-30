@@ -15,6 +15,10 @@ import subprocess
 import sys
 from pathlib import Path
 from pytrain_ui import cab_selection
+
+# PyCab loads this file via runpy; ensure local modules are importable.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from stevocab_config import read_throttle_mode
 
 #
