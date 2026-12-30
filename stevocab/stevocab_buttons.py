@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 from pytrain_ui import cab_selection
+from stevocab_config import read_throttle_mode
 
 #
 # StevoCab controls
@@ -74,6 +75,9 @@ def stevocab_thread(logger):
             self.bell_press_time = None
 
             self.last_coupler_zone = 0
+
+    throttle_mode = read_throttle_mode()
+    logger.info("StevoCab throttle mode: %s", throttle_mode)
 
     engine_db = {}
 
@@ -171,8 +175,11 @@ def stevocab_thread(logger):
         if state is None:
             return
 
-        # Sync with PyTrain before starting a new throttle adjustment
-        if not state.speed_pending and pytrain_state is not None:
+        # Sync on a new ramp, or after an idle interval in absolute mode.
+        if (
+            (throttle_mode == "ramp" and not state.speed_pending)
+            or (throttle_mode == "absolute" and monotonic() - state.last_throttle_activity > 0.3)
+        ) and pytrain_state is not None:
             state.pending_target_speed = pytrain_state.target_speed or 0
 
         val = encoder.value
@@ -189,10 +196,14 @@ def stevocab_thread(logger):
         encoder.steps = 0
 
         state.last_throttle_activity = monotonic()
-        state.speed_pending = True
-
-        logger.info("PENDING SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
-        show_throttle_target(state.pending_target_speed)
+        if throttle_mode == "absolute":
+            state.speed_pending = False
+            logger.info("ABSOLUTE_SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
+            CommandReq(TMCC2EngineCommandEnum.ABSOLUTE_SPEED, state.tmcc_id, state.pending_target_speed).send()
+        else:
+            state.speed_pending = True
+            logger.info("PENDING SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
+            show_throttle_target(state.pending_target_speed)
 
     def toggle_direction():
         from pytrain import CommandReq, TMCC2EngineCommandEnum
@@ -622,7 +633,7 @@ def stevocab_thread(logger):
                 state.last_brake_send = now
 
         for state in list(engine_db.values()):
-            if state.speed_pending and monotonic() - state.last_throttle_activity >= 0.150:
+            if throttle_mode == "ramp" and state.speed_pending and monotonic() - state.last_throttle_activity >= 0.150:
                 state.speed_pending = False
 
                 logger.info("RAMP_SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)

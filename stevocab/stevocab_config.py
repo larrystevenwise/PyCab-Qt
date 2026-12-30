@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
-CONFIG_PATH = Path.home() / ".config" / "stevocab" / "stevocab.ini"
+CONFIG_PATH = Path(__file__).resolve().with_name("stevocab.ini")
 DEFAULT_THROTTLE_MODE = "ramp"
 THROTTLE_MODES = frozenset({"ramp", "absolute"})
 
