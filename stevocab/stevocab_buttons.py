@@ -101,6 +101,18 @@ def stevocab_thread(logger):
 
         return engine_db[tmcc_id]
 
+    def tmcc1_selected():
+        return pytrain_state is not None and pytrain_state.control_type == 1
+
+    def allow_throttle_control():
+        if tmcc1_selected():
+            return True
+        return allow_engine_control()
+
+    def send_absolute_speed(tmcc_id, speed):
+        command = TMCC1EngineCommandEnum if tmcc1_selected() else TMCC2EngineCommandEnum
+        CommandReq(command.ABSOLUTE_SPEED, tmcc_id, speed).send()
+
     def allow_engine_control_on_selection(engine_state):
         if engine_state is None:
             return False
@@ -205,7 +217,7 @@ def stevocab_thread(logger):
     #
 
     def speed_changed():
-        if not allow_engine_control():
+        if not allow_throttle_control():
             encoder.steps = 0
             return
 
@@ -223,7 +235,7 @@ def stevocab_thread(logger):
         val = encoder.value
 
         if val > 0:
-            state.pending_target_speed = min(199, state.pending_target_speed + 1)
+            state.pending_target_speed = min(31 if tmcc1_selected() else 199, state.pending_target_speed + 1)
 
         elif val < 0:
             state.pending_target_speed = max(0, state.pending_target_speed - 1)
@@ -237,7 +249,7 @@ def stevocab_thread(logger):
         if throttle_mode == "absolute":
             state.speed_pending = False
             logger.info("ABSOLUTE_SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
-            CommandReq(TMCC2EngineCommandEnum.ABSOLUTE_SPEED, state.tmcc_id, state.pending_target_speed).send()
+            send_absolute_speed(state.tmcc_id, state.pending_target_speed)
         else:
             state.speed_pending = True
             logger.info("PENDING SPEED=%s TMCC_ID=%s", state.pending_target_speed, state.tmcc_id)
@@ -288,7 +300,6 @@ def stevocab_thread(logger):
             subprocess.run(["sudo", "shutdown", "-h", "now"], check=False)
 
     def stop_train():
-        from pytrain import CommandReq, TMCC2EngineCommandEnum
 
         #
         # Ignore if both thumbs are pressed;
@@ -297,7 +308,7 @@ def stevocab_thread(logger):
         if thumb2_btn.is_pressed:
             return
 
-        if not allow_engine_control():
+        if not allow_throttle_control():
             return
 
         state = current_engine_state()
@@ -306,7 +317,7 @@ def stevocab_thread(logger):
         state.pending_target_speed = 0
         state.speed_pending = False
         logger.info("STOP TMCC_ID=%s", state.tmcc_id)
-        CommandReq(TMCC2EngineCommandEnum.ABSOLUTE_SPEED, state.tmcc_id, state.pending_target_speed).send()
+        send_absolute_speed(state.tmcc_id, 0)
 
     def send_quill(quill, tmcc_id):
         from pytrain import CommandReq, TMCC2EngineCommandEnum
@@ -669,7 +680,8 @@ def stevocab_thread(logger):
             if not allow_engine_control_on_selection(pytrain_state):
                 state.boost_active = False
                 state.brake_active = False
-                state.speed_pending = False
+                if not allow_throttle_control():
+                    state.speed_pending = False
                 if (t1_ud != STICK_CENTER or t2_ud != STICK_CENTER
                         or t2_lr != STICK_CENTER):
                     allow_engine_control()  # Rate-limited HUD warning.
