@@ -338,6 +338,7 @@ def stevocab_thread(logger):
         CommandReq.send_request(SequenceCommandEnum.GRADE_CROSSING_SEQ, state.tmcc_id, 0, CommandScope.ENGINE)
 
     def process_bell(t2_ud, state):
+        tmcc1 = tmcc1_selected()
 
         if t2_ud < STICK_CENTER:
             return
@@ -369,7 +370,8 @@ def stevocab_thread(logger):
             #
             if duration < 1.0:
                 logger.info("BELL_DING TMCC_ID=%s", state.tmcc_id)
-                CommandReq(TMCC2EngineCommandEnum.RING_BELL, state.tmcc_id).send()
+                command = TMCC1EngineCommandEnum if tmcc1 else TMCC2EngineCommandEnum
+                CommandReq(command.RING_BELL, state.tmcc_id).send()
 
             #
             # Long push => Toggle Bell
@@ -379,11 +381,17 @@ def stevocab_thread(logger):
 
                 if state.bell_on:
                     logger.info("BELL_ON TMCC_ID=%s", state.tmcc_id)
-                    CommandReq(TMCC2EngineCommandEnum.BELL_ON, state.tmcc_id).send()
+                    if tmcc1:
+                        CommandReq(TMCC1EngineCommandEnum.RING_BELL, state.tmcc_id).send()
+                    else:
+                        CommandReq(TMCC2EngineCommandEnum.BELL_ON, state.tmcc_id).send()
 
                 else:
                     logger.info("BELL_OFF TMCC_ID=%s", state.tmcc_id)
-                    CommandReq(TMCC2EngineCommandEnum.BELL_OFF, state.tmcc_id).send()
+                    if tmcc1:
+                        CommandReq(TMCC1EngineCommandEnum.RING_BELL, state.tmcc_id).send()
+                    else:
+                        CommandReq(TMCC2EngineCommandEnum.BELL_OFF, state.tmcc_id).send()
 
     def process_quilling(t2_ud, state):
 
@@ -681,10 +689,11 @@ def stevocab_thread(logger):
                 if tmcc1_selected():
                     process_boost_brake(t1_ud, state)
                     process_coupler(t2_lr, state)
+                    process_bell(t2_ud, state)
                 else:
                     state.boost_active = False
                     state.brake_active = False
-                if (t2_ud != STICK_CENTER
+                if (t2_ud < STICK_CENTER
                         or (t2_lr != STICK_CENTER and not tmcc1_selected())
                         or (t1_ud != STICK_CENTER and not tmcc1_selected())):
                     allow_engine_control()  # Rate-limited HUD warning.
