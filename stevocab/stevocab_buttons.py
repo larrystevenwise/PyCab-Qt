@@ -327,6 +327,10 @@ def stevocab_thread(logger):
         if thumb1_btn.is_pressed:
             return
 
+        if tmcc1_selected():
+            show_hud_message("Not supported with TMCC1 Locos")
+            return
+
         if not allow_engine_control():
             return
 
