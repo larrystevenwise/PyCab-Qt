@@ -394,6 +394,19 @@ def stevocab_thread(logger):
                         CommandReq(TMCC2EngineCommandEnum.BELL_OFF, state.tmcc_id).send()
 
     def process_quilling(t2_ud, state):
+        if tmcc1_selected():
+            if t2_ud >= STICK_CENTER:
+                state.last_quill = 0
+                return
+            if state.crossing_active:
+                return
+            now = monotonic()
+            if state.last_quill != 1 or now - state.last_quill_send >= 0.1:
+                logger.info("BLOW_HORN_ONE TMCC_ID=%s", state.tmcc_id)
+                CommandReq(TMCC1EngineCommandEnum.BLOW_HORN_ONE, state.tmcc_id).send()
+                state.last_quill_send = now
+            state.last_quill = 1
+            return
 
         QUILL_MAP = [
             (12000, 1),
@@ -690,11 +703,11 @@ def stevocab_thread(logger):
                     process_boost_brake(t1_ud, state)
                     process_coupler(t2_lr, state)
                     process_bell(t2_ud, state)
+                    process_quilling(t2_ud, state)
                 else:
                     state.boost_active = False
                     state.brake_active = False
-                if (t2_ud < STICK_CENTER
-                        or (t2_lr != STICK_CENTER and not tmcc1_selected())
+                if ((t2_lr != STICK_CENTER and not tmcc1_selected())
                         or (t1_ud != STICK_CENTER and not tmcc1_selected())):
                     allow_engine_control()  # Rate-limited HUD warning.
             else:
